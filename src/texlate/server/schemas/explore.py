@@ -6,10 +6,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from texlate.server.explore.excerpt import nickname, short_title
 from texlate.server.schemas.art import Art, art_of
 from texlate.server.schemas.blocks import (  # noqa: TC001 -- pydantic 运行时需要
     Block,
@@ -50,7 +51,12 @@ class Reason(_Out):
 
 
 class PaperCard(_Out):
-    """论文名片。空串或空值表示未知，前端不得据此推断。"""
+    """论文名片。空串或空值表示未知，前端不得据此推断。
+
+    ``nick`` 是论文的名字，不分语言，如 LiteFrame、CLIP，没有名字时为空。放不下整个
+    题目的地方用 ``short`` 或 ``short_zh``：有名字时就是名字，没有时是题目里能单独看懂
+    的一截，不带省略号。
+    """
 
     key: str
     arxiv_id: str = ""
@@ -79,9 +85,56 @@ class PaperCard(_Out):
         """没有首页图时使用的封面图案。"""
         return art_of(self.key, " ".join((self.title, *self.topics)))
 
+    @computed_field
+    @property
+    def nick(self) -> str:
+        """论文的名字。"""
+        return nickname(self.title)
+
+    @computed_field
+    @property
+    def short(self) -> str:
+        """英文界面的短称呼。"""
+        return short_title(self, "en")
+
+    @computed_field
+    @property
+    def short_zh(self) -> str:
+        """中文界面的短称呼。"""
+        return short_title(self, "zh")
+
+
+class CoverValue(_Out):
+    """封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。
+
+    ``cite`` 是表里写着它的那一行，几级可以是同一处；都核对过，``found`` 与 ``numbers``
+    总为真，``page`` 总有。
+    """
+
+    label: str
+    value: float = Field(ge=0)
+    shown: str
+    lead: bool = False
+    cite: Cite
+
+
+class Beside(_Out):
+    """和台阶对照的另一组数，单位、个数、次序都与 ``Story.values`` 一致。
+
+    ``shown`` 是标题那一级对应的写法。每个数的出处就是同一级 ``CoverValue`` 的那一处。
+    """
+
+    label: str
+    values: list[float]
+    shown: str
+
 
 class Story(_Out):
-    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。"""
+    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。
+
+    ``values`` 是标题里那个数所在的一组，取自论文的同一张表，单位相同，从零起线性画；
+    恰有一个 ``lead``，就是标题说的那个。没有这样一组数时为空，封面照常画。
+    """
 
     id: str
     format: Literal["cover", "thread", "versus", "gap", "number", "question", "primer"]
@@ -92,6 +145,8 @@ class Story(_Out):
     art: Art
     papers: list[str]
     blocks: list[Block] = Field(default_factory=list)
+    values: list[CoverValue] = Field(default_factory=list, max_length=6)
+    beside: Beside | None = None
     by: Literal["local", "agent"] = "local"
 
 
@@ -132,7 +187,11 @@ class TodayState(_Out):
 
 
 class TodayAction(BaseModel):
-    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。"""
+    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。
+
+    ``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。
+    省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -152,7 +211,7 @@ class Theme(_Out):
     """一个研究兴趣。
 
     ``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿
-    统计时为空，表示还不知道。
+    统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。
     """
 
     id: str
@@ -163,6 +222,7 @@ class Theme(_Out):
     queries: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     weight: float
+    tuned: bool = False
     trend: Literal["new", "rising", "steady", "fading"] | None = None
     pinned: bool = False
     muted: bool = False
@@ -208,12 +268,16 @@ class ProfileAction(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    """对一篇论文的反馈；``open`` 只记打开，不改变显示。"""
+    """对论文的反馈。``key`` 与 ``keys`` 合并生效，几篇一起时是同一种反馈。
+
+    ``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    key: str
-    signal: Literal["open", "save", "unsave", "more", "less", "hide", "unhide"]
+    key: str = ""
+    keys: list[str] = Field(default_factory=list, max_length=5000)
+    signal: Literal["open", "save", "unsave", "more", "less", "undo", "hide", "unhide"]
 
 
 class SavedPapers(_Out):
@@ -223,18 +287,26 @@ class SavedPapers(_Out):
 
 
 class RelatedPaper(_Out):
-    """与某篇论文的关系。"""
+    """有关的一篇，多半在库里，也可以是保存过的库外论文。
+
+    ``reason`` 里的「它」指正在看的那篇。
+    """
 
     paper: PaperCard
     reason: Reason
 
 
 class PaperDetail(_Out):
-    """论文速览：名片、关联论文与外部链接。"""
+    """论文速览：名片、有关的论文与外部链接。
+
+    名片上的理由提到的论文都在 ``related`` 里。库外论文的摘要有中文时给中文；还没有
+    取到时 ``note`` 用一整句话说明原因，平时为空。
+    """
 
     paper: PaperCard
     related: list[RelatedPaper]
     links: dict[str, str]
+    note: str = ""
 
 
 class AtlasNode(_Out):
@@ -335,14 +407,22 @@ class AskStep(_Out):
 
 
 class AskTurn(_Out):
-    """一轮问答；``blocks`` 随模型输出逐块增加。"""
+    """一轮问答；``blocks`` 随模型输出逐块增加。
+
+    ``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有
+    取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，正文里没找到出处的不算，那些
+    留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的处数，与依据
+    无关；已经在原处说明了的图不再计。
+    """
 
     question: str
     status: Literal["queued", "running", "done", "error", "stopped"]
     steps: list[AskStep]
     blocks: list[Block]
     followups: list[str]
+    missing: list[str] = Field(default_factory=list)
     dropped: int = 0
+    garbled: int = 0
     error: str = ""
     agent: str = ""
     model: str = ""
@@ -361,32 +441,55 @@ class AskThread(_Out):
     updated_at: float
 
 
+#: 一问最多限定这么多篇论文
+SCOPE_LIMIT: Final = 12
+
+
 class AskRequest(BaseModel):
-    """提问；带 ``thread_id`` 即为追问。"""
+    """提问；带 ``thread_id`` 即为追问。
+
+    ``scope`` 是限定的论文；库外的 arXiv 论文写作 ``arxiv:<编号>``，只读它的摘要。
+    """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     question: str = Field(min_length=1, max_length=2000)
     thread_id: str = ""
-    scope: list[str] = Field(default_factory=list, max_length=12)
+    scope: list[str] = Field(default_factory=list, max_length=SCOPE_LIMIT)
     web: bool = True
 
 
 class AskSummary(_Out):
-    """对话列表中的一行。"""
+    """对话列表中的一行。
+
+    ``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。
+    """
 
     id: str
     title: str
     turns: int
-    status: Literal["queued", "running", "done", "error", "stopped"]
+    status: Literal["queued", "running", "done", "error", "stopped", "unreadable"]
     updated_at: float
 
 
-class AskList(_Out):
-    """全部对话与为当前画像准备的提问建议。"""
+class AskSuggestion(_Out):
+    """一条可以直接问的问题；``papers`` 是它讲的几篇，照原样作为提问的范围。"""
+
+    question: str
+    papers: list[str]
+
+
+class AskIdeas(_Out):
+    """按论文库现状准备的提问建议；``papers`` 是建议里提到的名片，库外的也在。"""
+
+    suggestions: list[AskSuggestion]
+    papers: dict[str, PaperCard]
+
+
+class AskList(AskIdeas):
+    """全部对话，附上就全库问的建议。"""
 
     threads: list[AskSummary]
-    suggestions: list[str]
 
 
 class FigureImage(_Out):
@@ -421,10 +524,13 @@ class PaperFigures(_Out):
 
 
 __all__ = [
+    "SCOPE_LIMIT",
+    "AskIdeas",
     "AskList",
     "AskQuote",
     "AskRequest",
     "AskStep",
+    "AskSuggestion",
     "AskSummary",
     "AskThread",
     "AskTurn",

@@ -8,6 +8,7 @@ import pytest
 from dual_kit import marked, write_dual
 
 from texlate.server.explore.citing import citing_sentences, mentions
+from texlate.server.explore.passages import Translation
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,7 +27,7 @@ def test_citing_sentence_prefers_the_most_dedicated_mention(tmp_path: Path) -> N
             ),
         ],
     )
-    assert citing_sentences(dual, 1)["main"] == "我们沿用推测解码的接受规则。"
+    assert citing_sentences(Translation(dual))["main"] == "我们沿用推测解码的接受规则。"
 
 
 @pytest.mark.parametrize(
@@ -41,7 +42,7 @@ def test_citing_sentence_prefers_the_most_dedicated_mention(tmp_path: Path) -> N
 def test_sentences_that_need_context_are_not_quoted(tmp_path: Path, zh: str) -> None:
     """指向图表、缺了方法名或把引用当人名的句子，单独拿出来读不懂。"""
     row = marked(zh, CITE_1=r"\cite{x}", REF_1=r"\ref{t}", CMD_1=r"\ours{}")
-    assert citing_sentences(write_dual(tmp_path, [row]), 1) == {}
+    assert citing_sentences(Translation(write_dual(tmp_path, [row]))) == {}
 
 
 def test_long_sentence_is_cut_to_the_clause_that_cites(tmp_path: Path) -> None:
@@ -51,7 +52,7 @@ def test_long_sentence_is_cut_to_the_clause_that_cites(tmp_path: Path) -> None:
         padding + "其中检索增强把外部资料放进提示词里 [[CITE_1]]，效果更好。",
         CITE_1=r"\cite{rag}",
     )
-    text = citing_sentences(write_dual(tmp_path, [row]), 1)["rag"]
+    text = citing_sentences(Translation(write_dual(tmp_path, [row])))["rag"]
     assert "检索增强把外部资料放进提示词里" in text
     assert len(text) < len(padding)
 
@@ -68,7 +69,9 @@ def test_sentence_that_states_a_relation_wins_over_a_longer_one(tmp_path: Path) 
             marked("我们改进了它们的视频令牌压缩方式 [[CITE_1]]。", CITE_1=r"\cite{x}"),
         ],
     )
-    assert citing_sentences(dual, 1)["x"] == "我们改进了它们的视频令牌压缩方式。"
+    assert (
+        citing_sentences(Translation(dual))["x"] == "我们改进了它们的视频令牌压缩方式。"
+    )
 
 
 def test_english_interface_quotes_the_original(tmp_path: Path) -> None:
@@ -90,7 +93,7 @@ def test_english_interface_quotes_the_original(tmp_path: Path) -> None:
         ],
     )
     said = "We build on speculative decoding with a learned stopping rule."
-    assert citing_sentences(dual, 1, "en") == {"b": said}
+    assert citing_sentences(Translation(dual), "en") == {"b": said}
 
 
 def test_new_edition_is_read_again(tmp_path: Path) -> None:
@@ -99,18 +102,18 @@ def test_new_edition_is_read_again(tmp_path: Path) -> None:
         tmp_path,
         [marked("这一节沿用了旧译文里的接受规则 [[CITE_1]]。", CITE_1=r"\cite{x}")],
     )
-    before = citing_sentences(dual, 1)["x"]
+    before = citing_sentences(Translation(dual, 1))["x"]
     write_dual(
         tmp_path,
         [marked("这一节改用了新译文里的接受规则 [[CITE_1]]。", CITE_1=r"\cite{x}")],
     )
-    assert citing_sentences(dual, 1)["x"] == before
-    assert "新译文" in citing_sentences(dual, 2)["x"]
+    assert citing_sentences(Translation(dual, 1))["x"] == before
+    assert "新译文" in citing_sentences(Translation(dual, 2))["x"]
 
 
 def test_unreadable_translation_has_no_sentences(tmp_path: Path) -> None:
     """译本缺失时不报错。"""
-    assert citing_sentences(tmp_path / "dual.json", 1) == {}
+    assert citing_sentences(Translation(tmp_path / "dual.json")) == {}
 
 
 @pytest.mark.parametrize(
@@ -123,7 +126,7 @@ def test_run_in_heading_is_not_part_of_the_sentence(tmp_path: Path, lead: str) -
         CITE_1=r"\cite{x}",
         CMD_2=r"\xhdr{Latent Reasoning.}",
     )
-    said = citing_sentences(write_dual(tmp_path, [row]), 1)
+    said = citing_sentences(Translation(write_dual(tmp_path, [row])))
     assert said == {"x": "我们的思维词元受到潜在推理技术的启发。"}
 
 
@@ -139,8 +142,8 @@ def test_translated_sentence_keeps_its_original_and_a_trace(tmp_path: Path) -> N
         " [[CITE_1]] with step [[MATH_1]] per token."
     )
     dual = write_dual(tmp_path, [row], s0={"o": 4, "t": 5})
-    (said,) = mentions(dual, 1, "zh")["main"]
-    assert said.text == "我们沿用推测解码的接受规则，它把步长设为 k。"
+    (said,) = mentions(Translation(dual), "zh")["main"]
+    assert said.text == said.whole == "我们沿用推测解码的接受规则，它把步长设为 k。"
     assert said.original == (
         "We follow the acceptance rule of speculative decoding with step k per token."
     )
@@ -152,7 +155,7 @@ def test_trace_follows_the_mark_when_it_comes_after_a_name(tmp_path: Path) -> No
     """「某某 [1] 训练……」说的事在角标之后，紧挨着角标的是对它的称呼。"""
     row = marked("SPC 用对抗博弈训练一个批评模型 [[CITE_1]]。", CITE_1=r"\cite{Main}")
     row["en"] = "While SPC [[CITE_1]] trains a critic through adversarial games."
-    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["main"]
     assert said.trace == "trains a critic through adversarial games."
     assert said.called == "SPC"
 
@@ -162,29 +165,106 @@ def test_common_words_before_a_mark_are_not_names(tmp_path: Path, word: str) -> 
     """一类东西的统称不是对那篇文献的称呼。"""
     row = marked("许多工作都在提高小模型的推理能力 [[CITE_1]]。", CITE_1=r"\cite{a}")
     row["en"] = f"Many efforts improve the reasoning of {word} [[CITE_1]]."
-    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["a"]
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["a"]
     assert not said.called
 
 
-def test_sentence_with_the_authors_own_command_is_not_quoted_whole(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("zh", "en"),
+    [
+        (
+            "两者都沿用了推测解码的接受规则 [[CITE_1]]。",
+            r"Both \name{} and ours follow the rule of speculative decoding [[CITE_1]].",
+        ),
+        (
+            "两者都沿用了推测解码的接受规则 [[CITE_1]]",
+            "Both of them follow the acceptance rule of speculative decoding [[CITE_1]]",
+        ),
+        (
+            "两者都沿用了表里推测解码的接受规则 [[CITE_1]]。",
+            "Both follow the rule of speculative decoding [[CITE_1]] in [[REF_1]].",
+        ),
+        (
+            "它也沿用了推测解码的接受规则 [[CITE_1]]。",
+            "and it follows the acceptance rule of speculative decoding [[CITE_1]].",
+        ),
+    ],
+    ids=["own command", "no full stop", "points at a table", "starts halfway"],
+)
+def test_sentence_that_cannot_be_read_in_full_is_not_quoted(
+    tmp_path: Path, zh: str, en: str
 ) -> None:
-    """自定义命令多半是方法名，译本里看不出显示成什么；整句读不全，只留认得出的一段。"""
-    row = marked("两者都沿用了推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
-    row["en"] = (
-        r"Both \systemname{} and ours follow the acceptance rule of speculative"
-        " decoding [[CITE_1]]."
+    """照录的原话必须是完整的一句；读不全的只能转述，仍然留着在 PDF 里认出它的一段。"""
+    row = marked(zh, CITE_1=r"\cite{Main}", REF_1=r"\ref{t}") | {"en": en}
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["main"]
+    assert (said.original, said.whole) == ("", "")
+    assert said.text
+    assert "speculative decoding" in said.trace
+
+
+def test_name_the_author_defined_is_read_from_the_source(tmp_path: Path) -> None:
+    """译文里照抄了作者自定义的命令：源码里查得到就换成名字，查不到就不拿给读者看。"""
+    row = marked(
+        r"我们在 \systemname 里沿用了推测解码的接受规则 [[CITE_1]]。",
+        CITE_1=r"\cite{Main}",
     )
-    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
-    assert "systemname" not in said.original
-    assert said.original == said.trace
+    row["en"] = (
+        r"We follow the rule of speculative decoding [[CITE_1]] in \systemname{}."
+    )
+    dual = write_dual(tmp_path, [row])
+    assert mentions(Translation(dual), "zh") == {}
+    (tmp_path / "main.tex").write_text(
+        r"\documentclass{article}\newcommand{\systemname}{\textsc{TreeDraft}\xspace}"
+        r"\begin{document}Hello.\end{document}"
+    )
+    (said,) = mentions(Translation(dual, 1, tmp_path, "main.tex"), "zh")["main"]
+    assert said.text == "我们在 TreeDraft 里沿用了推测解码的接受规则。"
+    assert said.original == "We follow the rule of speculative decoding in TreeDraft."
+
+
+_SCORE = "TreeDraft 在同一套题上取得了 54.1 的得分。"
+_BETTER = "这一得分超过了此前表现最好的方法 Medusa [[CITE_1]]。"
+
+
+@pytest.mark.parametrize(
+    ("before", "quoted"),
+    [
+        ("TreeDraft scores 54.1 on the same tasks.", True),
+        ("We also report the speed of every baseline.", False),
+        ("", False),
+    ],
+    ids=["same sentence", "another sentence", "nothing before it"],
+)
+def test_sentence_pointing_back_is_quoted_with_the_one_before_it(
+    tmp_path: Path, before: str, *, quoted: bool
+) -> None:
+    """「这一得分」说的是上一句里的事，要连上一句一起照录，两种语言得是同一句。"""
+    row = marked(_SCORE + _BETTER, CITE_1=r"\cite{Main}")
+    better = "This surpasses the previous best method, Medusa [[CITE_1]]."
+    row["en"] = f"{before} {better}"
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["main"]
+    assert said.text == "这一得分超过了此前表现最好的方法 Medusa。"
+    assert said.original == (
+        f"{before} This surpasses the previous best method, Medusa." if quoted else ""
+    )
+    assert said.whole == (f"{_SCORE}{said.text}" if quoted else "")
+
+
+def test_abbreviation_does_not_end_a_sentence(tmp_path: Path) -> None:
+    """``et al.``、``vs.`` 后面的大写字母不是下一句。"""
+    row = marked("我们的方法比 Medusa 的做法快一倍 [[CITE_1]]。", CITE_1=r"\cite{Main}")
+    row["en"] = (
+        "Ours is faster in the setting of Cai et al. A100 vs. Medusa [[CITE_1]]."
+    )
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["main"]
+    assert said.original.startswith("Ours is faster")
 
 
 def test_original_too_short_to_find_has_no_trace(tmp_path: Path) -> None:
     """几个词的片段在 PDF 里到处都是，不当出处。"""
     row = marked("我们沿用推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
     row["en"] = "We use it [[CITE_1]] as is."
-    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    (said,) = mentions(Translation(write_dual(tmp_path, [row])), "zh")["main"]
     assert said.text
     assert said.trace == ""
 
@@ -200,7 +280,7 @@ def test_every_mention_is_kept_with_the_clearest_first(tmp_path: Path) -> None:
             marked("我们沿用推测解码的接受规则 [[CITE_2]]。", CITE_2=r"\cite{Main}"),
         ],
     )
-    first, second = mentions(dual, 1, "zh")["main"]
+    first, second = mentions(Translation(dual), "zh")["main"]
     assert first.alone
     assert not second.alone
     assert first.weight > second.weight
@@ -209,4 +289,4 @@ def test_every_mention_is_kept_with_the_clearest_first(tmp_path: Path) -> None:
 def test_sentence_whose_subject_was_the_mark_is_not_quoted(tmp_path: Path) -> None:
     """角标自己当了主语，去掉以后这句话没头没尾。"""
     row = marked("[[CITE_1]] 提出了一种新的推测解码接受规则。", CITE_1=r"\citet{Main}")
-    assert mentions(write_dual(tmp_path, [row]), 1, "zh") == {}
+    assert mentions(Translation(write_dual(tmp_path, [row])), "zh") == {}

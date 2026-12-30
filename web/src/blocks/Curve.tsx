@@ -2,9 +2,16 @@
 // 论文取值下的曲线留作虚线，变化才有参照。
 
 import { createMemo, For, Show } from "solid-js";
-import { createWidth } from "./focus";
-import { thin } from "./Lines";
-import { decimals, linear, log, num, short, withUnit } from "./numbers";
+import { thin } from "./axis";
+import { createHeight, createWidth } from "./focus";
+import {
+    linear,
+    log,
+    num,
+    tickLabels,
+    withAxisUnit,
+    withUnit,
+} from "./numbers";
 import {
     logarithmic,
     nudged,
@@ -35,8 +42,10 @@ export default function Curve(props: {
 }) {
     let plot!: HTMLDivElement;
     const width = createWidth(() => plot, 480);
-    const height = () =>
-        Math.round(Math.max(180, Math.min(280, width() * 0.5)));
+    /** 至少这么高；旁边的结果和滑杆更高时，由样式拉到一样高 */
+    const least = () => Math.round(Math.max(180, Math.min(280, width() * 0.5)));
+    const stretched = createHeight(() => plot);
+    const height = () => Math.max(least(), stretched());
     const sweep = (values: Values): (number | undefined)[] => {
         const { input, result } = props;
         return Array.from({ length: SAMPLES + 1 }, (_, i) =>
@@ -56,8 +65,8 @@ export default function Curve(props: {
         ),
     );
     const ticks = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => ({ tick, label: short(tick, places) }));
+        const labels = tickLabels(y().ticks);
+        return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
         () =>
@@ -87,13 +96,13 @@ export default function Curve(props: {
         const scale = logarithmic(props.input)
             ? log([min, max])
             : linear([min, max]);
+        const ticks = scale.ticks.filter((tick) => tick >= min && tick <= max);
+        const labels = tickLabels(ticks);
         return thin(
-            scale.ticks
-                .filter((tick) => tick >= min && tick <= max)
-                .map((tick) => ({
-                    label: short(tick),
-                    at: shareOf(props.input, tick),
-                })),
+            ticks.map((tick, i) => ({
+                label: labels[i],
+                at: shareOf(props.input, tick),
+            })),
             inner(),
         );
     });
@@ -124,7 +133,10 @@ export default function Curve(props: {
             <div
                 ref={(el) => (plot = el)}
                 class="bk-canvas grab"
-                style={{ height: `${height()}px` }}
+                style={{
+                    "min-height": `${least()}px`,
+                    "max-height": `${Math.max(least(), width())}px`,
+                }}
                 role="slider"
                 tabindex="0"
                 aria-label={props.input.label}
@@ -219,7 +231,7 @@ export default function Curve(props: {
                 </For>
             </div>
             <p class="bk-axis" style={{ "padding-left": `${left()}px` }}>
-                {props.input.label}
+                {withAxisUnit(props.input.label, props.input.unit)}
                 {logarithmic(props.input) ? ` · ${s.logAxis}` : ""}
             </p>
         </div>

@@ -93,7 +93,7 @@ describe("占用空间", () => {
             ),
         ).toEqual(["300 MB", "120 MB", "0 B", "80.0 MB"]);
         expect(row("space").querySelector("header")!.textContent).toBe(
-            "占用空间共500 MB",
+            "占用空间共500\u00a0MB",
         );
         // 同一篇译过两次算一篇
         expect(part("论文").note).toBe("2篇的译文、PDF与阅读记录");
@@ -141,7 +141,7 @@ describe("清理", () => {
         });
         await open("storage");
         part("下载的源文件").act!.click();
-        expect(dialog()?.textContent).toContain("能腾出120 MB。");
+        expect(dialog()?.textContent).toContain("能腾出120\u00a0MB。");
         expect(mocks.clearDownloads).not.toHaveBeenCalled();
 
         inDialog("清理").click();
@@ -152,7 +152,7 @@ describe("清理", () => {
         await vi.waitFor(() => expect(dialog()).toBeNull());
         expect(part("下载的源文件").size).toBe("0 B");
         expect(part("下载的源文件").act!.disabled).toBe(true);
-        expect(lastToast()?.text).toBe("腾出了120 MB");
+        expect(lastToast()?.text).toBe("腾出了120\u00a0MB");
     });
 
     it("问了又取消就什么也不清", async () => {
@@ -185,13 +185,13 @@ describe("清理", () => {
             return { freed_bytes };
         });
         await open("storage");
-        expect(part("论文").note).toContain("其中100 MB是译完就用不到的");
+        expect(part("论文").note).toContain("其中100\u00a0MB是译完就用不到的");
         button("清理译完就用不到的中间文件").click();
         await flush();
         await flush();
         expect(part("论文").size).toBe("200 MB");
         expect(part("论文").act).toBeNull();
-        expect(lastToast()?.text).toContain("100 MB");
+        expect(lastToast()?.text).toContain("100\u00a0MB");
     });
 
     it("最近删除是空的就不能打开", async () => {
@@ -267,7 +267,7 @@ describe("自动删除旧论文", () => {
         await settingsStore.refresh();
         await open("storage");
         expect(row("expiry").textContent).toContain(
-            "完成超过30天、总量超过5 GB时最旧的论文会被直接删除",
+            "完成超过30天、总量超过5\u00a0GB时最旧的论文会被直接删除",
         );
         expect(toggle("expiry").checked).toBe(true);
         toggle("expiry").click();

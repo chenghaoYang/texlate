@@ -26,7 +26,13 @@ from texlate.core.config import (
     env_raw,
     env_str,
 )
-from texlate.core.fs import atomic_json, data_root
+from texlate.core.fs import (
+    UnreadableError,
+    atomic_json,
+    data_root,
+    read_saved,
+    set_aside,
+)
 from texlate.server.schemas.common import AGENT_NAMES, ENGINE_NAMES, TARGET_LANGS
 
 log = logging.getLogger(__name__)
@@ -34,6 +40,7 @@ log = logging.getLogger(__name__)
 DEFAULT_TARGET_LANG = "zh-CN"
 
 SETTINGS_FILE = "settings.json"
+_SHOWN: Final = "设置"
 #: ``SALT_FILE`` 归 auth.py（``server_salt`` 同叶），经上方 import 转口。
 
 #: 上传/解包上限（texglot 常量，web-layer §2.4）
@@ -425,7 +432,9 @@ class SettingsStore:
         self._load_lock = threading.Lock()
 
     def load(self) -> dict[str, Any]:
-        """读 settings.json；缺席/损坏回落默认。
+        """读 settings.json；没有这个文件、或内容坏了时用默认值。
+
+        一时读不出来抛 ``UnreadableError``，不当成默认值，也不记住：下次保存会把它写进文件。
 
         返回缓存本体的深拷贝——调用方可能就地改 ``cors_origins`` 等
         嵌套容器；浅拷贝会让改动穿透进缓存体，污染后续全部 ``load()``。
@@ -433,26 +442,29 @@ class SettingsStore:
         try:
             st = self.path.stat()
             sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
-        except OSError:
+        except FileNotFoundError:
             sig = None  # 文件缺席也按标记缓存——缺席是常态不是异常
+        except OSError as e:
+            raise UnreadableError(_SHOWN) from e
         with self._load_lock:
-            if self._load_cache is not None and self._load_cache[0] == sig:
-                return copy.deepcopy(self._load_cache[1])
-            data: dict[str, Any] = {}
-            if sig is not None:
-                try:
-                    raw = json.loads(self.path.read_text(encoding="utf-8"))
-                    if isinstance(raw, dict):
-                        data = {k: raw[k] for k in self.FIELDS if k in raw}
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-                    # UnicodeDecodeError 是 ValueError 非 JSONDecodeError——
-                    # GBK 存盘的手改文件漏它会炸穿 load()（每请求经 deps.auth
-                    # 调用），连带 save() 修复路径一并锁死；与 pipeline/share.py
-                    # ``dual.json`` 读径同口径
-                    log.warning("settings.json 损坏（%s）→ 用默认值", e)
-            out = self._normalize(data)
-            self._load_cache = (sig, out)
-            return copy.deepcopy(out)
+            if self._load_cache is None or self._load_cache[0] != sig:
+                self._load_cache = (sig, self._normalize(self._read() or {}))
+            return copy.deepcopy(self._load_cache[1])
+
+    def _read(self) -> dict[str, Any] | None:
+        """文件里存着的各项；没有文件时是空的，内容坏了返回 ``None``。"""
+        raw = read_saved(self.path, _SHOWN)
+        if raw is None:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError) as e:  # 手改的文件可能不是 UTF-8
+            log.warning("settings.json 损坏（%s）→ 用默认值", e)
+            return None
+        if not isinstance(data, dict):
+            log.warning("settings.json 的内容不是一组设置 → 用默认值")
+            return None
+        return {k: data[k] for k in self.FIELDS if k in data}
 
     @staticmethod
     def _normalize(data: dict[str, Any]) -> dict[str, Any]:
@@ -465,8 +477,12 @@ class SettingsStore:
             return self._save(updates)
 
     def _save(self, updates: dict[str, Any]) -> dict[str, Any]:
-        """``save`` 临界区本体——调用方须已持 ``_save_lock``。"""
-        old = self.load()
+        """``save`` 临界区本体——调用方须已持 ``_save_lock``。
+
+        文件一时读不出来就不写；内容坏了的改名留在旁边，再写新的。
+        """
+        saved = self._read()
+        old = self._normalize(saved or {})
         # 白名单收口：API 层已滤 + 回显 ignored，此处再闸直调面——未知键
         # 永不进 settings.json。
         values = {k: v for k, v in updates.items() if k in self.FIELDS}
@@ -479,6 +495,8 @@ class SettingsStore:
         except UnicodeEncodeError as e:
             msg = "settings 含不可编码字符"
             raise ValueError(msg) from e
+        if saved is None:
+            set_aside(self.path)
         atomic_json(self.path, merged)
         self.path.chmod(0o600)
         with self._load_lock:

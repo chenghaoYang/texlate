@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 _LOOSE = ConfigDict(
     extra="ignore",
     str_strip_whitespace=True,
+    # 助手常把“2024”“71.2”写成不带引号的数。
+    coerce_numbers_to_str=True,
     json_schema_serialization_defaults_required=True,
 )
 
@@ -29,12 +31,37 @@ class _Part(BaseModel):
     model_config = _LOOSE
 
 
+class _Listing(_Part):
+    """一项一项列出来的块。``omitted`` 是写得太多、只留前面几项时，没有列出的几项。"""
+
+    omitted: int = 0
+
+
+class Said(_Part):
+    """一处引文替哪个数作证，核对得怎样。
+
+    ``text`` 是回答里的写法，连同单位；``written`` 是引文里与它对应的写法，没有时为空。
+    ``why`` 为空表示对得上，否则是对不上的原因：``page`` 印在同一页上、不在这句引文里，
+    ``absent`` 这一页也没有，``unit`` 数一样单位不同，``sign`` 正负相反，``row`` 写着，
+    说的却像是同一块里的另一项。
+    """
+
+    text: str
+    written: str = ""
+    why: Literal["", "page", "absent", "unit", "sign", "row"] = ""
+
+
 class Cite(_Part):
     """一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。
 
-    ``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。
-    ``numbers`` 表示所配数值也写在引文里；折线与热图整图共用一处出处，指每个数都
-    印在那一页。两者只由程序核对后置真，都不代表结论成立。
+    ``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。为假表示给了
+    出处，却没在原文里找到：这时没有页码，``quote`` 是助手自己写的那句，可能为空。
+    ``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少
+    写着一个；折线与热图整图共用一处，散点的横纵坐标常在两行，都指每个数印在那一页。
+    两者只由程序核对后置真，都不代表结论成立。
+
+    ``said`` 逐个列出这处引文替哪些数作证。一句话配了几处时，另一处写着的数不在这里算缺，
+    缺了也不说明什么的小数目不列；折线与热图整图共用的一处不逐个列。
     """
 
     paper: str = ""
@@ -42,6 +69,7 @@ class Cite(_Part):
     quote: str = ""
     found: bool = False
     numbers: bool = False
+    said: list[Said] = Field(default_factory=list)
 
 
 class ProseBlock(_Part):
@@ -62,7 +90,7 @@ class Stat(_Part):
     cite: Cite | None = None
 
 
-class StatsBlock(_Part):
+class StatsBlock(_Listing):
     """一排关键数字。"""
 
     type: Literal["stats"]
@@ -80,7 +108,7 @@ class Bar(_Part):
     cite: Cite | None = None
 
 
-class BarsBlock(_Part):
+class BarsBlock(_Listing):
     """数值对比。``better`` 说明越高还是越低更好。"""
 
     type: Literal["bars"]
@@ -106,7 +134,7 @@ class LineSeries(_Part):
     highlight: bool = False
 
 
-class LinesBlock(_Part):
+class LinesBlock(_Listing):
     """趋势与缩放曲线。"""
 
     type: Literal["lines"]
@@ -131,7 +159,7 @@ class ScatterPoint(_Part):
     cite: Cite | None = None
 
 
-class ScatterBlock(_Part):
+class ScatterBlock(_Listing):
     """两个量之间的取舍，例如代价与效果。"""
 
     type: Literal["scatter"]
@@ -180,7 +208,7 @@ class TableRow(_Part):
     highlight: bool = False
 
 
-class TableBlock(_Part):
+class TableBlock(_Listing):
     """表格与多篇对比。"""
 
     type: Literal["table"]
@@ -228,7 +256,7 @@ class TimelineItem(_Part):
     cite: Cite | None = None
 
 
-class TimelineBlock(_Part):
+class TimelineBlock(_Listing):
     """脉络演进。"""
 
     type: Literal["timeline"]
@@ -262,7 +290,7 @@ class PaperPick(_Part):
     cite: Cite | None = None
 
 
-class PapersBlock(_Part):
+class PapersBlock(_Listing):
     """论文清单。"""
 
     type: Literal["papers"]

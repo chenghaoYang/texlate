@@ -41,6 +41,19 @@
         U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
 }
 
+/* 标题用的宋体。它的 Bold 只比常规略重，压不住旁边的 Charter Bold，六百以上改用 Black；
+   常规也要登记，否则正文会落到仅有的 Black 上 */
+@font-face {
+    font-family: "TX Songti";
+    src: local("STSongti-SC-Regular");
+    font-weight: 400;
+}
+@font-face {
+    font-family: "TX Songti";
+    src: local("STSongti-SC-Black");
+    font-weight: 600 900;
+}
+
 /* 整段英文用这一份：不限字符范围，否则撇号、引号和省略号会取中文字体的 */
 @font-face {
     font-family: "TX Charter EN";

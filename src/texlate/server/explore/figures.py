@@ -11,12 +11,14 @@ import hashlib
 import re
 from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root, task_file_path
 from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.pages import letters
 from texlate.server.reading.paper import (
     Paper,
@@ -24,7 +26,7 @@ from texlate.server.reading.paper import (
     read_translations,
     spans_of,
 )
-from texlate.server.reading.render import Box, measure, output_size, render
+from texlate.server.reading.render import DRAWING, Box, measure, output_size, render
 from texlate.server.schemas.explore import FigureImage, PaperFigure
 
 if TYPE_CHECKING:
@@ -73,7 +75,8 @@ def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
 
     ``original`` 是原文 PDF；没有它时，只列出有图片文件的图。
     """
-    every = [*paper.figures, *paper.drawn]
+    with paper.limit():
+        every = [*paper.figures, *paper.drawn]
     panels = list(_measuring.map(_panels, every))
     short = [
         figure
@@ -131,7 +134,7 @@ def _panel(graphic: Graphic) -> Panel | None:
 async def load_catalog(
     deps: AppDeps, row: dict[str, Any]
 ) -> tuple[Paper | None, list[CatalogFigure]]:
-    """读取一篇论文的源码与原图目录，按发布修订复用。"""
+    """读取一篇论文的源码与原图目录，按发布修订复用；源码读不完时抛 ``TooComplexError``。"""
     task_id, rev = str(row["id"]), int(row.get("published_rev") or 0)
     if not rev:
         return None, []
@@ -150,21 +153,30 @@ async def load_catalog(
 
 
 async def paper_figures(deps: AppDeps, task_id: str) -> list[PaperFigure]:
-    """按正文顺序列出一篇论文的原图；没有源码或无法转换的图不列出。"""
+    """按正文顺序列出一篇论文的原图；没有源码、源码读不完或无法转换的图不列出。"""
     row = deps.store.get(task_id)
     if row is None:
         return []
-    paper, catalog = await load_catalog(deps, row)
-    if paper is None or not catalog:
-        return []
-    dual = task_file_path(deps, task_id, "dual_json")
-    translated = await asyncio.to_thread(read_translations, dual)
-    rev = int(row["published_rev"])
-    return [
-        _describe(entry, paper, translated, task_id, rev)
-        for entry in catalog
-        if entry.figure.kind == "figure"
-    ]
+    with suppress(TooComplexError):
+        paper, catalog = await load_catalog(deps, row)
+        if paper is not None and catalog:
+            dual = task_file_path(deps, task_id, "dual_json")
+            return await asyncio.to_thread(_described, paper, catalog, row, dual)
+    return []
+
+
+def _described(
+    paper: Paper, catalog: list[CatalogFigure], row: dict[str, Any], dual: Path | None
+) -> list[PaperFigure]:
+    """目录里的插图，配上双语图注。"""
+    translated = read_translations(dual)
+    task_id, rev = str(row["id"]), int(row["published_rev"])
+    with paper.limit():
+        return [
+            _describe(entry, paper, translated, task_id, rev)
+            for entry in catalog
+            if entry.figure.kind == "figure"
+        ]
 
 
 def _describe(
@@ -203,8 +215,8 @@ def _describe(
 
 
 def image_url(task_id: str, figure_id: str, index: int, rev: int) -> str:
-    """图片地址；带上修订号，浏览器可以一直缓存。"""
-    return f"/api/task/{task_id}/figures/{figure_id}/{index}?rev={rev}"
+    """图片地址；带上修订号与画法的版本，浏览器可以一直缓存。"""
+    return f"/api/task/{task_id}/figures/{figure_id}/{index}?rev={rev}&v={DRAWING}"
 
 
 async def figure_image(
@@ -228,8 +240,8 @@ async def figure_image(
 
 
 def _cache_name(panel: Panel) -> str:
-    """缓存文件名随源文件内容、页码、裁剪和输出尺寸变化。"""
+    """缓存文件名随画法、源文件内容、页码、裁剪和输出尺寸变化。"""
     stat = panel.graphic.path.stat()
-    key = (panel.graphic.path.name, stat.st_size, stat.st_mtime_ns)
+    key = (DRAWING, panel.graphic.path.name, stat.st_size, stat.st_mtime_ns)
     key += (panel.graphic.page, panel.graphic.trim, panel.size)
     return hashlib.sha256(repr(key).encode()).hexdigest()[:24] + ".png"

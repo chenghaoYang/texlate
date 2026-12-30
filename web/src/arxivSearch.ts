@@ -1,9 +1,23 @@
 /**
- * alphaXiv 防抖快搜状态机：供 Discover 页与 Home 输入建议共用，
+ * alphaXiv 防抖快搜状态机：榜单、翻译页的输入建议与命令面板共用，
  * 提供 300ms 防抖、请求序号去重与卸载守卫。
  */
 
 import { api, type DiscoverHit } from "./api/client";
+
+/** 接口最多收这么多个字 */
+const MOST = 200;
+
+/** 太长的只留开头，不留半个词 */
+function shorten(query: string): string {
+    const letters = [...query];
+    return letters.length > MOST
+        ? letters
+              .slice(0, MOST)
+              .join("")
+              .replace(/\s+\S*$/, "")
+        : query;
+}
 
 /**
  * 300ms 防抖发起 alphaXiv 快搜：空查询或被 gate 拦截时直接清空结果；
@@ -31,7 +45,7 @@ export const createDebouncedAxSearch = (deps: {
             return;
         }
         searchTimer = window.setTimeout(() => {
-            api.discoverSearch(q)
+            api.discoverSearch(shorten(q))
                 .then((res) => {
                     if ((deps.alive?.() ?? true) && seq === searchSeq) {
                         deps.onResult(res);

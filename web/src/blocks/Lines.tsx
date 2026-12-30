@@ -1,90 +1,32 @@
-// 折线图：线尾直接写名字，竖线吸附到最近的横坐标，每条线上同时亮出当时的数值。
+// 折线图：线尾直接写名字。指到哪里，最近的一条线亮起来，竖线吸附到它最近的一点。
 
 import { createMemo, For, Show } from "solid-js";
 import type { LinesBlock } from "../api/client";
+import Title from "../ui/Title";
+import { horizontal, thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth } from "./focus";
-import {
-    betterOf,
-    decimals,
-    gap,
-    linear,
-    log,
-    num,
-    short,
-    yearOf,
-    type Scale,
-} from "./numbers";
-import { distinct, nearest, spread, textWidth } from "./plot";
+import { betterOf, formatterFor, gap, linear, tickLabels } from "./numbers";
+import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
+import { linesTable } from "./tables";
 
-const HUES = [255, 45, 165, 85];
+/** 几条线各用一种色相。线会交叉，所以任意两种都要分得开，红绿色弱的人看也一样 */
+export const HUES = [255, 45, 165, 335];
 const TOP = 14;
 const BOTTOM = 26;
-const FONT = 12;
+/** 线尾的名字可以比图高出这么多 */
+const OVER = 8;
 
-/** 横轴：数值走坐标，日期按真实间隔，其余类别等距排开 */
-export function horizontal(block: LinesBlock): {
-    /** 每个不同的横坐标，从左到右 */
-    stops: { key: string; label: string; at: number }[];
-    ticks: { label: string; at: number }[];
-} {
-    const raw = distinct(
-        block.series.flatMap((line) => line.points.map((p) => String(p.x))),
-    );
-    const numeric = raw.map(Number);
-    const plain =
-        block.x_scale !== "category" && numeric.every(Number.isFinite);
-    const years = plain ? [] : raw.map((x) => yearOf(x) ?? NaN);
-    const dated = !plain && years.every(Number.isFinite);
-    const values = plain ? numeric : dated ? years : raw.map((_, i) => i);
-    const scale: Scale | undefined =
-        plain && block.x_scale === "log" && Math.min(...values) > 0
-            ? log(values)
-            : undefined;
-    const low = Math.min(...values);
-    const span = Math.max(...values) - low || 1;
-    const at = (value: number) =>
-        scale ? scale.at(value) : raw.length < 2 ? 0.5 : (value - low) / span;
-    const digits = plain ? undefined : 0;
-    const stops = raw
-        .map((key, i) => ({
-            key,
-            label: plain ? short(values[i], digits) : key,
-            at: at(values[i]),
-        }))
-        .sort((a, b) => a.at - b.at);
-    // 点不多时刻度就用数据自己的横坐标，多了才取整数刻度
-    if (stops.length <= 9 || !plain) return { stops, ticks: stops };
-    const marks = (scale ?? linear(values)).ticks.filter(
-        (tick) => tick >= low && tick <= low + span,
-    );
-    return {
-        stops,
-        ticks: marks.map((tick) => ({ label: short(tick), at: at(tick) })),
-    };
-}
+/** 线尾的名字：字号、行高，离线尾多远；挪开时留出画引线的地方 */
+const NAME = { size: 12, line: 15, off: 9, led: 22 };
+/** 名字挪开这么多以内，看得出是哪条线的，不画引线 */
+const NEAR = 7;
 
-/** 放不下的刻度隔一个或几个去掉，首尾优先 */
-export function thin<T extends { label: string; at: number }>(
-    ticks: T[],
-    width: number,
-): T[] {
-    for (let every = 1; every <= ticks.length; every++) {
-        const kept = ticks.filter((_, i) => i % every === 0);
-        const clear = kept.every((tick, i) => {
-            const next = kept[i + 1];
-            return (
-                !next ||
-                (next.at - tick.at) * width >
-                    (textWidth(tick.label, 11) + textWidth(next.label, 11)) /
-                        2 +
-                        8
-            );
-        });
-        if (clear) return kept;
-    }
-    return ticks.slice(0, 1);
+interface Spot {
+    /** 第几个横坐标 */
+    stop: number;
+    y: number;
 }
 
 export default function Lines(props: { block: LinesBlock }) {
@@ -92,19 +34,46 @@ export default function Lines(props: { block: LinesBlock }) {
     const width = createWidth(() => plot);
     const focus = createFocus();
     const series = () => props.block.series;
-    const height = () =>
-        Math.round(Math.max(190, Math.min(320, width() * 0.44)));
+
+    /** 线尾的名字最多占多宽，各折成几行 */
+    const names = createMemo(() => {
+        const most = Math.max(76, width() * (width() < 480 ? 0.34 : 0.3));
+        const texts = series().map((line) => line.name);
+        return {
+            wide: Math.min(
+                most,
+                Math.max(...texts.map((text) => textWidth(text, NAME.size))),
+            ),
+            rows: texts.map((text) =>
+                Math.min(3, linesIn(text, most, NAME.size)),
+            ),
+        };
+    });
+    const tall = (rows: number) => rows * NAME.line + 2;
+    /** 图随宽度变高；名字多而长时，至少高到每个名字都写得下 */
+    const height = createMemo(() =>
+        Math.round(
+            Math.max(
+                190,
+                Math.min(320, width() * 0.44),
+                names().rows.reduce((sum, rows) => sum + tall(rows), 0) +
+                    TOP +
+                    BOTTOM -
+                    2 * OVER,
+            ),
+        ),
+    );
 
     const axis = createMemo(() => horizontal(props.block));
+    const stops = () => axis().stops;
     const values = createMemo(() =>
         series().flatMap((line) => line.points.map((point) => point.y)),
     );
-    const digits = createMemo(() => decimals(values()));
+    const write = createMemo(() => formatterFor(values()));
     const y = createMemo(() => linear(values()));
-    const tickText = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => short(tick, places));
-    });
+    const tickText = createMemo(() => tickLabels(y().ticks));
+    const py = (value: number) =>
+        TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
 
     const lead = createMemo(() =>
         series().length === 1
@@ -112,58 +81,92 @@ export default function Lines(props: { block: LinesBlock }) {
             : series().findIndex((line) => line.highlight),
     );
     const colored = () => lead() < 0 && series().length <= HUES.length;
+    const hue = (line: number) =>
+        colored() ? { "--hue": HUES[line] } : undefined;
+    /** 画的先后：突出的一条最后画，压在别的上面 */
+    const order = createMemo(() => {
+        const all = [...series().keys()];
+        return lead() < 0
+            ? all
+            : [...all.filter((line) => line !== lead()), lead()];
+    });
+
+    /** 每条线按横坐标排好的点；同一处有多个值时取最后一个 */
+    const paths = createMemo<Spot[][]>(() => {
+        const place = new Map(stops().map((stop, i) => [stop.key, i]));
+        return series().map((line) =>
+            [
+                ...new Map(
+                    line.points.map((point) => [
+                        place.get(String(point.x))!,
+                        point.y,
+                    ]),
+                ),
+            ]
+                .map(([stop, y]) => ({ stop, y }))
+                .sort((a, b) => a.stop - b.stop),
+        );
+    });
+    const cell = (line: number, stop: number) =>
+        paths()[line].find((point) => point.stop === stop);
+
+    // ------------------------------------------------ 线尾的名字
+
+    const tails = createMemo(() => {
+        const ends = paths().map((points) => points[points.length - 1]);
+        const want = ends.map((end) => py(end.y));
+        const at = [...want];
+        // 停在半路的线，名字跟着它；都到了右边的一起让开
+        const groups = new Map<number, number[]>();
+        ends.forEach((end, i) => {
+            const share = stops()[end.stop].at;
+            const key = share > 0.7 ? 1 : share;
+            groups.set(key, [...(groups.get(key) ?? []), i]);
+        });
+        for (const group of groups.values())
+            spread(
+                group.map((i) => want[i]),
+                group.map((i) => tall(names().rows[i])),
+                TOP - OVER,
+                height() - BOTTOM + OVER,
+            ).forEach((place, k) => (at[group[k]] = place));
+        const moved = at.map((place, i) => Math.abs(place - want[i]) > NEAR);
+        return {
+            at,
+            want,
+            moved,
+            off: moved.includes(true) ? NAME.led : NAME.off,
+        };
+    });
 
     const left = createMemo(
         () => Math.max(...tickText().map((text) => textWidth(text, 11))) + 10,
     );
-    const right = createMemo(() => {
-        const names = Math.max(
-            ...series().map((line) => textWidth(line.name, FONT)),
-        );
-        return Math.min(names + 14, Math.max(76, width() * 0.27));
-    });
-    const inner = () => Math.max(60, width() - left() - right());
+    const inner = () =>
+        Math.max(60, width() - left() - tails().off - names().wide - 2);
     const px = (share: number) => left() + share * inner();
-    const py = (value: number) =>
-        TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
+    const xOf = (spot: Spot) => px(stops()[spot.stop].at);
+    const endOf = (line: number) => xOf(paths()[line].at(-1)!);
 
-    /** 每条线按横坐标排好的点；同一处有多个值时取最后一个 */
-    const paths = createMemo(() =>
-        series().map((line) => {
-            const place = new Map(
-                axis().stops.map((stop, i) => [stop.key, i] as const),
-            );
-            return line.points
-                .map((point) => ({
-                    stop: place.get(String(point.x))!,
-                    y: point.y,
-                }))
-                .sort((a, b) => a.stop - b.stop);
-        }),
-    );
-    const cell = (line: number, stop: number) =>
-        paths()[line].find((point) => point.stop === stop);
-
-    const draw = (points: ReturnType<typeof paths>[number]) =>
+    const draw = (points: Spot[]) =>
         points
-            .map((point, i) => {
-                const x = px(axis().stops[point.stop].at).toFixed(1);
-                return `${i ? "L" : "M"}${x} ${py(point.y).toFixed(1)}`;
-            })
+            .map(
+                (point, i) =>
+                    `${i ? "L" : "M"}${xOf(point).toFixed(1)} ${py(point.y).toFixed(1)}`,
+            )
             .join("");
 
-    // 名字写在线尾，挤在一起时上下让开
-    const names = createMemo(() =>
-        spread(
-            paths().map((points) => py(points.at(-1)!.y)),
-            17,
-            TOP,
-            height() - BOTTOM,
-        ),
-    );
+    // ------------------------------------------------ 正在看哪一点
 
-    const hue = (line: number) =>
-        colored() ? { "--hue": HUES[line] } : undefined;
+    /** 序号是「第几条线 × 横坐标的个数 + 第几个横坐标」 */
+    const code = (line: number, stop: number) => line * stops().length + stop;
+    const now = createMemo(() => {
+        const at = focus.at();
+        if (at < 0) return undefined;
+        const line = Math.floor(at / stops().length);
+        const spot = cell(line, at % stops().length);
+        return spot && { ...spot, line };
+    });
     /** 一个横坐标上各条线的取值，从高到低 */
     const standings = (stop: number) =>
         paths()
@@ -172,27 +175,83 @@ export default function Lines(props: { block: LinesBlock }) {
                 return hit ? [{ line, y: hit.y }] : [];
             })
             .sort((a, b) => b.y - a.y);
-    const unit = () => (/(%|％)/.test(props.block.y_label) ? "%" : "");
 
+    /** 指针离一条线有多远；左右超出这条线时，按离线头或线尾算 */
+    const away = (points: Spot[], x: number, y: number) => {
+        const after = points.findIndex((point) => xOf(point) >= x);
+        if (after <= 0) {
+            const end = points.at(after)!;
+            return Math.hypot(xOf(end) - x, py(end.y) - y);
+        }
+        const [a, b] = [points[after - 1], points[after]];
+        const share = (x - xOf(a)) / (xOf(b) - xOf(a) || 1);
+        return Math.abs(py(a.y) + share * (py(b.y) - py(a.y)) - y);
+    };
+    const aim = (e: PointerEvent) => {
+        const box = plot.getBoundingClientRect();
+        const [x, y] = [e.clientX - box.left, e.clientY - box.top];
+        const line = nearest(
+            paths().map((points) => away(points, x, y)),
+            0,
+        );
+        const points = paths()[line];
+        focus.hover(code(line, points[nearest(points.map(xOf), x)].stop));
+    };
+    /** 左右沿着一条线走，上下换到高一名、低一名的线 */
+    const step = (key: string): number | undefined => {
+        const here = now();
+        const line =
+            here?.line ??
+            (lead() >= 0 ? lead() : standings(paths()[0][0].stop)[0].line);
+        const points = paths()[line];
+        const along = {
+            ArrowRight: 1,
+            ArrowLeft: -1,
+            Home: -Infinity,
+            End: Infinity,
+        }[key];
+        if (along !== undefined) {
+            const from = here
+                ? points.findIndex((point) => point.stop === here.stop)
+                : along > 0
+                  ? -1
+                  : points.length;
+            const at = Math.max(0, Math.min(points.length - 1, from + along));
+            return code(line, points[at].stop);
+        }
+        const down = { ArrowDown: 1, ArrowUp: -1 }[key];
+        if (!down) return undefined;
+        if (!here) return code(line, points[0].stop);
+        const rank = standings(here.stop);
+        const next = rank[rank.findIndex((one) => one.line === line) + down];
+        return code(next?.line ?? line, here.stop);
+    };
+
+    const better = () => betterOf(props.block.y_label);
+    const unit = () => (/(%|％)/.test(props.block.y_label) ? "%" : "");
     const readout = (): Readout | undefined => {
-        const stop = focus.at();
-        if (!axis().stops[stop]) return undefined;
-        // 读数以突出的那条为主，没有突出时取最高的一条
-        const here = standings(stop);
-        const highlighted = lead();
-        const main = here.find(({ line }) => line === highlighted) ?? here[0];
-        const rival = here.find((other) => other !== main);
-        const diff = rival ? main.y - rival.y : 0;
-        const by = gap(diff, unit(), s.points, digits());
+        const here = now();
+        if (!here) return undefined;
+        // 和突出的那条比；指着的就是它时，和其余里最好的比
+        const others = standings(here.stop).filter(
+            ({ line }) => line !== here.line,
+        );
+        const rival =
+            others.find(({ line }) => line === lead()) ??
+            others.at(better() === "lower" ? -1 : 0);
+        const diff = rival ? here.y - rival.y : 0;
+        const by = gap(diff, unit(), s.points, write());
         const name = rival ? series()[rival.line].name : "";
         return {
-            value: num(main.y, digits()) + unit(),
+            value: write()(here.y) + unit(),
             name: [
-                series()[main.line].name,
-                [axis().stops[stop].label, props.block.x_label]
+                series()[here.line].name,
+                [stops()[here.stop].label, props.block.x_label]
                     .filter(Boolean)
                     .join(" "),
-            ].join(" · "),
+            ]
+                .filter(Boolean)
+                .join(" · "),
             note: !name
                 ? undefined
                 : diff > 0
@@ -202,27 +261,14 @@ export default function Lines(props: { block: LinesBlock }) {
                     : s.same(name),
         };
     };
-    const rest = () => {
-        const better = betterOf(props.block.y_label);
-        return [
+    const rest = () =>
+        [
             props.block.y_label,
-            better === "higher" ? s.higher : better === "lower" ? s.lower : "",
+            better() && s[better() as "higher" | "lower"],
             y().min > 0 ? s.axisFrom(tickText()[0]) : "",
         ]
             .filter(Boolean)
             .join(" · ");
-    };
-
-    const aim = (e: PointerEvent) => {
-        const box = plot.getBoundingClientRect();
-        const share = (e.clientX - box.left - left()) / inner();
-        focus.hover(
-            nearest(
-                axis().stops.map((stop) => stop.at),
-                share,
-            ),
-        );
-    };
 
     return (
         <Chart
@@ -231,29 +277,19 @@ export default function Lines(props: { block: LinesBlock }) {
             title={props.block.title}
             rest={rest()}
             readout={readout()}
-            data={{
-                columns: [
-                    props.block.x_label || "x",
-                    ...series().map((line) => line.name),
-                ],
-                rows: axis().stops.map((stop, i) => [
-                    stop.label,
-                    ...series().map((_, line) => {
-                        const point = cell(line, i);
-                        return point ? num(point.y, digits()) : "—";
-                    }),
-                ]),
-            }}
+            data={linesTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"
-            onKey={(e) => focus.key(e, axis().stops.length)}
+            onKey={(e) => focus.key(e, step)}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
             <div
                 ref={(el) => (plot = el)}
                 class="bk-canvas"
+                classList={{ aimed: !!now() && series().length > 1 }}
                 style={{ height: `${height()}px` }}
                 onPointerMove={aim}
                 onClick={() => focus.pin(focus.at())}
@@ -271,62 +307,71 @@ export default function Lines(props: { block: LinesBlock }) {
                             />
                         )}
                     </For>
-                    <Show when={axis().stops[focus.at()]}>
-                        {(stop) => (
+                    <Show when={now()}>
+                        {(spot) => (
                             <line
                                 class="bk-rule"
-                                x1={px(stop().at)}
-                                x2={px(stop().at)}
+                                x1={xOf(spot())}
+                                x2={xOf(spot())}
                                 y1={TOP - 6}
                                 y2={height() - BOTTOM}
                             />
                         )}
                     </Show>
                     <g class="bk-reveal">
-                        <For each={series()}>
-                            {(line, i) => (
+                        <For each={order()}>
+                            {(i) => (
                                 <g
                                     class="bk-line"
                                     classList={{
-                                        lead: i() === lead(),
+                                        lead: i === lead(),
                                         hued: colored(),
+                                        on: now()?.line === i,
                                     }}
-                                    style={hue(i())}
+                                    style={hue(i)}
                                 >
-                                    <path d={draw(paths()[i()])} />
-                                    <For each={paths()[i()]}>
-                                        {(point) => (
-                                            <Show
-                                                when={
-                                                    point.stop === focus.at() ||
-                                                    line.points.length <= 12
-                                                }
-                                            >
+                                    <path d={draw(paths()[i])} />
+                                    <Show when={paths()[i].length <= 12}>
+                                        <For each={paths()[i]}>
+                                            {(point) => (
                                                 <circle
-                                                    classList={{
-                                                        on:
-                                                            point.stop ===
-                                                            focus.at(),
-                                                    }}
-                                                    cx={px(
-                                                        axis().stops[point.stop]
-                                                            .at,
-                                                    )}
+                                                    cx={xOf(point)}
                                                     cy={py(point.y)}
-                                                    r={
-                                                        point.stop ===
-                                                        focus.at()
-                                                            ? 4.5
-                                                            : 2.5
-                                                    }
+                                                    r={2.5}
                                                 />
-                                            </Show>
-                                        )}
-                                    </For>
+                                            )}
+                                        </For>
+                                    </Show>
+                                    <Show when={tails().moved[i]}>
+                                        <path
+                                            class="bk-leader"
+                                            d={`M${endOf(i) + 5} ${tails().want[i]}L${endOf(i) + NAME.led - 4} ${tails().at[i]}`}
+                                        />
+                                    </Show>
                                 </g>
                             )}
                         </For>
                     </g>
+                    <Show when={now()}>
+                        {(spot) => (
+                            <For each={standings(spot().stop)}>
+                                {({ line, y }) => (
+                                    <circle
+                                        class="bk-line-spot"
+                                        classList={{
+                                            lead: line === lead(),
+                                            hued: colored(),
+                                            on: line === spot().line,
+                                        }}
+                                        style={hue(line)}
+                                        cx={xOf(spot())}
+                                        cy={py(y)}
+                                        r={line === spot().line ? 5 : 3.5}
+                                    />
+                                )}
+                            </For>
+                        )}
+                    </Show>
                 </svg>
                 <For each={tickText()}>
                     {(text, i) => (
@@ -358,16 +403,25 @@ export default function Lines(props: { block: LinesBlock }) {
                             classList={{
                                 lead: i() === lead(),
                                 hued: colored(),
+                                on: now()?.line === i(),
                             }}
                             style={{
                                 ...hue(i()),
-                                left: `${px(axis().stops[paths()[i()].at(-1)!.stop].at) + 9}px`,
-                                top: `${names()[i()]}px`,
-                                "max-width": `${right() - 9}px`,
+                                "--rows": names().rows[i()],
+                                left: `${endOf(i()) + tails().off}px`,
+                                top: `${tails().at[i()]}px`,
+                                "max-width": `${names().wide + 2}px`,
                             }}
                             title={line.name}
+                            // 指着名字就是在看这条线的末尾
+                            onPointerMove={(e) => {
+                                e.stopPropagation();
+                                focus.hover(
+                                    code(i(), paths()[i()].at(-1)!.stop),
+                                );
+                            }}
                         >
-                            {line.name}
+                            <Title text={line.name} />
                         </span>
                     )}
                 </For>

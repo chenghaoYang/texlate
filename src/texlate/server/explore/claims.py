@@ -1,7 +1,8 @@
 """给没有编号的参考文献认领 arXiv 论文。
 
 文献条目常常只写会议名，而没有编号就取不到摘要，也没法点开来读。依次试三种办法：
-缓存里有同题的名片，按标题查，按方法名加第一作者查发表后改过题目的。
+缓存里有同题的名片，按标题查，按方法名加第一作者查发表后改过题目的。后两种会把题目发给
+arXiv，调用方只交来已经公开的论文列出的文献。
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from texlate.server.explore.cache import Cache
-    from texlate.server.explore.corpus import Reference
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.sources import Sources
     from texlate.server.schemas.explore import PaperCard
 
@@ -36,6 +37,11 @@ _YEARS, _WORDS = 1, 2
 def claimed(cache: Cache, title: str) -> str:
     """这个标题认领到的 arXiv 编号；没查过或查不到为空。"""
     return cache.get("title", title_key(title)) or ""
+
+
+def titles_of(cache: Cache, arxiv_id: str) -> list[str]:
+    """认领到这个编号的各种题目，都是标题键。"""
+    return [key for key, found in cache.items("title") if found == arxiv_id]
 
 
 async def claim(sources: Sources, refs: Iterable[Reference], *, limit: int) -> None:
@@ -119,4 +125,4 @@ def _mentions(card: PaperCard, name: str) -> bool:
     return re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE) is not None
 
 
-__all__ = ["claim", "claimed"]
+__all__ = ["claim", "claimed", "titles_of"]

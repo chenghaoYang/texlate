@@ -34,6 +34,15 @@ interface Notice {
     href: string;
 }
 
+/** 眼前的页面已经写着结果的任务，译完不用再提示一遍 */
+const inView = new Set<string>();
+
+/** 登记一个，返回撤下它的函数 */
+export function showing(taskId: string): () => void {
+    inView.add(taskId);
+    return () => void inView.delete(taskId);
+}
+
 /** 发一条浏览器通知；没有授权或被拒绝时返回 false */
 function browserNotice({ id, title, body, href }: Notice): boolean {
     if (
@@ -60,7 +69,11 @@ export async function announceDone(task: TaskSnapshot): Promise<void> {
     if (task.status === "cancelled") return;
     // Mac 应用的窗口即使看得见，人也可能在用别的应用
     const away = document.hidden || (inMac() && !document.hasFocus());
-    if (!away && readerTaskIdOfHash(window.location.hash) === task.task_id)
+    if (
+        !away &&
+        (inView.has(task.task_id) ||
+            readerTaskIdOfHash(window.location.hash) === task.task_id)
+    )
         return;
     const failed = isFailed(task.status);
     const notice: Notice = {

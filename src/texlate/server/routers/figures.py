@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 
 from texlate.server.explore.figures import figure_image, paper_figures
 from texlate.server.http import _json_error
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.schemas.explore import PaperFigures
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         row = deps.get_task(request, task_id)
         try:
             path = await figure_image(deps, row, figure_id, index)
-        except OSError:
+        except (OSError, TooComplexError):
             path = None
         media = _TYPES.get(path.suffix.lower()) if path else None
         if path is None or media is None:

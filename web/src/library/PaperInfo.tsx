@@ -16,20 +16,20 @@ import type { Actions } from "./actions";
 import { cardOf } from "./card";
 import { readable, type Desk } from "./desk";
 import { EditionList, languageOf } from "./Editions";
-import { originalOf, publishedOf, titleOf, type Entry } from "./entries";
+import {
+    engineOf,
+    originalOf,
+    publishedOf,
+    titleOf,
+    type Entry,
+} from "./entries";
+import { enrichPaper } from "./filing";
 import { findSections } from "./filters";
 import { DOT, pageOf } from "./note";
 import { troubleOf } from "./progress";
-import { enrichPaper, groupOf } from "./shelf";
+import { groupOf } from "./shelf";
 import { a, month, s } from "./strings";
 import { ago } from "./when";
-
-const ENGINE: Record<string, string> = {
-    "hjfy-pdflatex": "pdfLaTeX",
-    xelatex: "XeLaTeX",
-    babeldoc: "BabelDOC",
-    html: "HTML",
-};
 
 function Part(props: {
     title: string;
@@ -185,8 +185,9 @@ function Info(props: {
                 [s.added, ago(task().created_at)],
                 [s.kind, t.kind[task().kind] ?? task().kind],
                 [s.language, languageOf(task())],
-                [s.model, task().model],
-                [s.engine, ENGINE[task().published_engine ?? ""]],
+                // 还没有译过的，记着的只是当时的默认，接着译时会换成现在用的
+                [s.model, task().status === "needs_auth" ? "" : task().model],
+                [s.engine, engineOf(task())],
             ] as [string, string | undefined][]
         ).filter((row): row is [string, string] => !!row[1]);
     /** 刚点的那个按钮，菜单贴着它弹出。WebKit 点按钮不给焦点，不能去问焦点在哪 */
@@ -197,7 +198,9 @@ function Info(props: {
             .parts([props.entry], () => pressed)
             .flat()
             .filter((command) =>
-                /^library\.(pdf|files|link|another)$/.test(command.id),
+                /^library\.(pdf|files|reveal|link|cite|another)$/.test(
+                    command.id,
+                ),
             );
     return (
         <article
@@ -257,8 +260,12 @@ function Info(props: {
             </Show>
             <Show when={trouble()}>
                 {(at) => (
-                    <div class="lib-info-trouble" role="status">
-                        <Icon name="warning" size={16} />
+                    <div
+                        class="lib-info-trouble"
+                        classList={{ calm: at().calm }}
+                        role="status"
+                    >
+                        <Icon name={at().calm ? "info" : "warning"} size={16} />
                         <p>{at().text}</p>
                         <Show when={remedy()}>
                             {(fix) => (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,100 @@ class TestObjectStream:
         ]
         assert stream.feed('{"a": }{"b": 1}') == [{"b": 1}]
         assert stream.broken == 1
+
+    def test_formulas_escaped_halfway_are_still_read(self) -> None:
+        """同一块里有的反斜杠写了两个、有的只写一个，还有 JSON 看成编码的 u。"""
+        stream = ObjectStream()
+        line = (
+            r'{"text": "$\\alpha$、$\gamma$、$\\uparrow$ 和 $\uparrow$，\u4e2d\"好\""}'
+        )
+        assert stream.feed(line) == [
+            {"text": r"$\alpha$、$\gamma$、$\uparrow$ 和 $\uparrow$，中" + '"好"'}
+        ]
+        assert stream.broken == 0
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '在 27" 屏上看',
+            '“稀疏注意力", 不必全算',
+            '它叫"快路径"，很省',
+            r'"$\alpha$" 取 5" 时',
+        ],
+    )
+    def test_a_quote_left_unescaped_costs_nothing(self, text: str) -> None:
+        output = f'{{"text": "{text}"}}\n{{"n": 2}}\n{{ "n": 3}}\n'
+        for pieces in ([output], output):
+            stream = ObjectStream()
+            found = [item for piece in pieces for item in stream.feed(piece)]
+            assert found == [{"text": text}, {"n": 2}, {"n": 3}]
+            assert (stream.close(), stream.broken) == ([], 0)
+
+    def test_an_object_beyond_repair_costs_only_itself(self) -> None:
+        stream = ObjectStream()
+        torn = '{"text": "说"好", "坏" 都行，差 5" 呢"}\n'
+        assert stream.feed(torn + '{"n": 2}\n{"n": 3}') == [{"n": 2}, {"n": 3}]
+        assert stream.broken == 1
+
+    def test_a_missing_last_brace_costs_nothing(self) -> None:
+        stream = ObjectStream(last="followups")
+        found = stream.feed('{"n": 1}\n{"n": 2\n{"n": 3},\n{"followups": ["a"]')
+        assert found + stream.close() == [
+            *({"n": n} for n in (1, 2, 3)),
+            {"followups": ["a"]},
+        ]
+        assert (stream.broken, stream.ended) == (0, True)
+
+    @pytest.mark.parametrize("joint", ["\n", ",\n", " "])
+    def test_a_brace_missing_inside_costs_only_that_block(self, joint: str) -> None:
+        torn = '{"type": "bars", "items": [{"a": {"b": 1}, {"a": 2}]}'
+        lines = ('{"type": "prose", "n": 1}', torn, '{"type": "prose", "n": 2}')
+        stream = ObjectStream()
+        found = [item for char in joint.join(lines) for item in stream.feed(char)]
+        assert [item["n"] for item in found] == [1, 2]
+        assert stream.broken == 1
+
+    def test_an_object_spread_over_lines_is_still_one_object(self) -> None:
+        text = '{\n"type": "bars",\n"items": [\n{"n": 1},\n{"n": 2}\n],\n"cite":\n{"n": 3}}'
+        stream = ObjectStream()
+        assert stream.feed(text) == [json.loads(text)]
+        assert stream.broken == 0
+
+    def test_a_stray_brace_in_a_remark_is_no_lost_block(self) -> None:
+        stream = ObjectStream()
+        found = stream.feed('思路 {先看表 3，再写：\n{"type": "prose"}\n集合 {1, 2}\n')
+        assert (found, stream.broken) == ([{"type": "prose"}], 0)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '{"blocks": [{"type": "a"}, {"type": "b"}, {"followups": ["q"]}]}',
+            '{"n": 0, "blocks": [{"type": "a"},\n{"type": "b"}],\n"followups": ["q"]}',
+        ],
+        ids=["结尾也在里面", "结尾在外面"],
+    )
+    def test_an_answer_wrapped_in_one_object_arrives_block_by_block(
+        self, text: str
+    ) -> None:
+        stream, found = ObjectStream(last="followups"), []
+        for char in text:
+            found += stream.feed(char)
+            if len(found) == 1:
+                break
+        assert found == [{"type": "a"}]
+        rest = text[text.index('"a"}') + len('"a"}') :]
+        rest += '\n以上是"回答"，用到 {表 3}。'
+        assert stream.feed(rest) == [{"type": "b"}, {"followups": ["q"]}]
+        assert (stream.close(), stream.broken, stream.ended) == ([], 0, True)
+
+    def test_output_that_stops_halfway_is_not_taken_for_finished(self) -> None:
+        stream = ObjectStream(last="followups")
+        assert stream.feed('{"n": 1}\n{"text": "写到一半') == [{"n": 1}]
+        assert (stream.close(), stream.broken, stream.ended) == ([], 1, False)
+        whole = ObjectStream(last="followups")
+        assert whole.feed('{"n": 1}\n{"followups": ["27" 屏上呢？"]}') == [{"n": 1}]
+        assert whole.close() == [{"followups": ['27" 屏上呢？']}]
+        assert (whole.broken, whole.ended) == (0, True)
 
 
 class TestCitations:
@@ -151,11 +246,6 @@ class TestShapes:
                 "values": [[1]],
             },
             {
-                "type": "table",
-                "columns": [{"label": "a"}, {"label": "b"}],
-                "rows": [{"cells": [{"text": "1"}]}],
-            },
-            {
                 "type": "flow",
                 "title": "t",
                 "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}],
@@ -181,6 +271,22 @@ class TestShapes:
         )
         assert block is not None
         assert block.x_scale == "linear"
+
+    def test_corner_brackets_become_curly_marks_except_in_a_quote(self) -> None:
+        """中文引号全应用只用弯的；原文照抄，才对得上。"""
+        japanese = Pages({1: "提案手法は「注意の再利用」により高速化する。"})
+        block = read_block(
+            {
+                "type": "prose",
+                "text": "它把「重用注意力」叫作『捷径』[1]。",
+                "cites": [{"page": 1, "quote": "「注意の再利用」により高速化"}],
+            },
+            replace(SOURCES, papers={PAPER: japanese}),
+        )
+        assert block
+        assert block.text == "它把“重用注意力”叫作‘捷径’[1]。"
+        [found] = iter_cites(block)
+        assert (found.quote, found.found) == ("「注意の再利用」により高速化", True)
 
     def test_latex_commands_survive_json_escapes(self) -> None:
         # 模型少写一个反斜杠时，\beta、\frac、\nu 会被 JSON 读成控制字符

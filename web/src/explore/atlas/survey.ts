@@ -1,7 +1,8 @@
-// 一份数据整理好以后各处共用：论文与岛、按相似排列的位置，以及不撞色的岛。
+// 一份数据整理好以后各处共用：论文与岛、按相似排列的位置、空白的航线，以及不撞色的岛。
 
 import type { Atlas } from "../../api/client";
 import { HUES } from "../../library/shelf";
+import { bridgesOf, type Bridge } from "./bridges";
 import { readChart, type Chart, type Isle, type Paper } from "./chart";
 import { coastOf, extentOf, type Coast } from "./coast";
 import { meaning, type Layout } from "./lenses";
@@ -10,9 +11,20 @@ export interface Survey {
     chart: Chart;
     /** 按相似排列；地图、四季度小图与邻里关系都以它为准 */
     home: Layout;
-    /** 按相似排列时的海岸 */
+    /** 按相似排列、全部论文都在时的海岸 */
     coast: Coast;
+    /** 按相似排列时空白的航线 */
+    bridges: Bridge[];
 }
+
+/** 只剩这些论文时的海岸：岛会缩小，甚至整座没入水下 */
+export const coastFor = (
+    { chart, home, coast }: Survey,
+    present: ReadonlySet<Paper>,
+): Coast =>
+    present.size === chart.papers.length
+        ? coast
+        : coastOf(chart, home, present);
 
 /** 两个方向最近的两篇隔这么近就算相邻，以一篇论文撑起的陆地半径计 */
 const BESIDE = 3;
@@ -86,15 +98,17 @@ function paintApart({ isles }: Chart, { x, y, reach }: Layout): void {
     }
 }
 
-export function survey(atlas: Atlas, zh: boolean): Survey {
+/** 几百篇要算几十毫秒。每做一样停一下，由调用方决定一帧做多少 */
+export function* survey(atlas: Atlas, zh: boolean): Generator<void, Survey> {
     const chart = readChart(atlas, zh);
-    const home = meaning(chart);
-    paintApart(chart, home);
-    const coast = coastOf(chart, home);
+    yield;
+    const places = meaning(chart);
+    yield;
+    paintApart(chart, places);
+    const coast = coastOf(chart, places);
+    yield;
     // 全图要放得下的是整片陆地，不只是论文点
-    return {
-        chart,
-        home: { ...home, box: extentOf(coast) ?? home.box },
-        coast,
-    };
+    const home = { ...places, box: extentOf(coast) ?? places.box };
+    const bridges = yield* bridgesOf(chart, home, coast);
+    return { chart, home, coast, bridges };
 }

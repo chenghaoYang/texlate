@@ -32,7 +32,7 @@ import {
     type TaskEventHandlers,
 } from "../api/client";
 import { createEffect, createRoot, createSignal } from "solid-js";
-import { createTaskRetry } from "../reader/state/readerStore";
+import { createTaskRetry } from "../reader/state/terminalActions";
 import { keptRefs } from "../stores/keptRefs";
 import { settingsStore } from "../stores/settings";
 import { MAX_SSE_TASKS, taskStore } from "../stores/tasks";
@@ -278,6 +278,8 @@ describe("Health 形态判别与 settingsStore serverMode", () => {
                     "hjfy-pdflatex": true,
                     xelatex: true,
                 },
+                agents: ["claude"],
+                finder: true,
             }),
         ).toBe(true);
         expect(isLocalHealth({ ok: true, db: true, queue_depth: 2 })).toBe(
@@ -320,6 +322,7 @@ describe("Health 形态判别与 settingsStore serverMode", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
         await settingsStore.refresh();

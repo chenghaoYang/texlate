@@ -8,29 +8,59 @@
             "status": "done",
             "steps": [
                 {
-                    "label": "从 15 篇里挑出 5 篇",
-                    "detail": "",
-                    "state": "done"
+                    "label": "从15篇里挑出4篇",
+                    "detail": "《优化测试时算力》、s1、Tree of Thoughts、Self-Consistency",
+                    "state": "done",
+                    "quotes": []
                 },
                 {
-                    "label": "读《Scaling LLM Test-Time Compute》第 1–12、18 页",
-                    "detail": "",
-                    "state": "done"
+                    "label": "1篇库外论文只看了摘要",
+                    "detail": "s1",
+                    "state": "done",
+                    "quotes": []
                 },
                 {
-                    "label": "读《s1》第 1–9 页",
-                    "detail": "",
-                    "state": "done"
+                    "label": "读《优化测试时算力》第1–12、18页",
+                    "detail": "摘出2处原文",
+                    "state": "done",
+                    "quotes": [
+                        {
+                            "says": "把测试时的算力分配好，可以比扩大模型参数更有效。",
+                            "at": "摘要",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 1,
+                                "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+                                "found": true,
+                                "numbers": false,
+                                "said": []
+                            }
+                        },
+                        {
+                            "says": "按题目难度分配，达到同样的准确率只要四分之一以下的算力。",
+                            "at": "第 1 节",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 2,
+                                "quote": "more than 4x less compute",
+                                "found": true,
+                                "numbers": true,
+                                "said": []
+                            }
+                        }
+                    ]
                 },
                 {
-                    "label": "读《Tree of Thoughts》第 1–8 页",
+                    "label": "读Tree of Thoughts第1–8页",
                     "detail": "原文没有下载成功，回答里没有用到它",
-                    "state": "error"
+                    "state": "error",
+                    "quotes": []
                 },
                 {
                     "label": "写回答",
-                    "detail": "",
-                    "state": "done"
+                    "detail": "7块，引用3处原文",
+                    "state": "done",
+                    "quotes": []
                 }
             ],
             "blocks": [
@@ -43,12 +73,14 @@
                             "page": 1,
                             "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                             "found": true,
-                            "numbers": false
+                            "numbers": false,
+                            "said": []
                         }
                     ]
                 },
                 {
                     "type": "stats",
+                    "omitted": 0,
                     "title": "",
                     "items": [
                         {
@@ -61,7 +93,10 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": false
+                                "numbers": true,
+                                "said": [
+                                    { "text": "4×", "written": "4x", "why": "" }
+                                ]
                             }
                         },
                         {
@@ -76,12 +111,26 @@
                             "label": "s1 使用的训练样本",
                             "unit": "条",
                             "note": "",
-                            "cite": null
+                            "cite": {
+                                "paper": "arxiv:2501.19393",
+                                "page": null,
+                                "quote": "we curate a small dataset s1K of 1,000 questions paired with reasoning traces",
+                                "found": true,
+                                "numbers": true,
+                                "said": [
+                                    {
+                                        "text": "1000 条",
+                                        "written": "1,000",
+                                        "why": ""
+                                    }
+                                ]
+                            }
                         }
                     ]
                 },
                 {
                     "type": "bars",
+                    "omitted": 0,
                     "title": "不同难度下的准确率（示例数据）",
                     "unit": "%",
                     "better": "higher",
@@ -133,6 +182,7 @@
                 },
                 {
                     "type": "lines",
+                    "omitted": 0,
                     "title": "准确率随思考长度的变化（示例数据）",
                     "x_label": "思考词元",
                     "y_label": "准确率 %",
@@ -395,6 +445,7 @@
                 },
                 {
                     "type": "table",
+                    "omitted": 0,
                     "title": "三种做法放在一起",
                     "columns": [
                         {
@@ -482,6 +533,7 @@
                 },
                 {
                     "type": "timeline",
+                    "omitted": 0,
                     "title": "这条线怎么走过来的",
                     "items": [
                         {
@@ -580,6 +632,7 @@
                 },
                 {
                     "type": "scatter",
+                    "omitted": 0,
                     "title": "算力与准确率的取舍（示例数据）",
                     "x_label": "每题算力，相对值",
                     "y_label": "准确率 %",
@@ -633,7 +686,8 @@
                         "page": 1,
                         "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                         "found": true,
-                        "numbers": false
+                        "numbers": false,
+                        "said": []
                     }
                 },
                 {
@@ -644,6 +698,7 @@
                 },
                 {
                     "type": "papers",
+                    "omitted": 0,
                     "title": "接着读",
                     "items": [
                         {
@@ -662,7 +717,9 @@
                 "把三篇的实验设置列成表",
                 "这对端侧小模型意味着什么？"
             ],
+            "missing": [],
             "dropped": 1,
+            "garbled": 0,
             "error": "",
             "agent": "claude",
             "model": "claude-opus-5-6",
@@ -677,6 +734,9 @@
             "task_id": "t_fx240803314",
             "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
             "title_zh": "优化测试时算力可以比扩大参数更有效",
+            "nick": "",
+            "short": "Scaling LLM Test-Time Compute Optimally",
+            "short_zh": "优化测试时算力可以比扩大参数更有效",
             "authors": ["Charlie Snell", "Coauthor One", "Coauthor Two"],
             "org": "",
             "published": "2024-08-24",
@@ -704,6 +764,9 @@
             "task_id": "",
             "title": "s1: Simple test-time scaling",
             "title_zh": "s1：简单的测试时扩展",
+            "nick": "s1",
+            "short": "s1",
+            "short_zh": "s1",
             "authors": ["Niklas Muennighoff", "Coauthor One"],
             "org": "",
             "published": "2025-01-04",
@@ -731,6 +794,9 @@
             "task_id": "",
             "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
             "title_zh": "自洽性提升语言模型的思维链推理",
+            "nick": "Self-Consistency",
+            "short": "Self-Consistency",
+            "short_zh": "Self-Consistency",
             "authors": ["Xuezhi Wang"],
             "org": "",
             "published": "2022-03-17",
@@ -758,6 +824,9 @@
             "task_id": "",
             "title": "Let's Verify Step by Step",
             "title_zh": "让我们逐步验证",
+            "nick": "",
+            "short": "Let's Verify Step by Step",
+            "short_zh": "让我们逐步验证",
             "authors": ["Hunter Lightman"],
             "org": "",
             "published": "2023-05-11",
@@ -785,6 +854,9 @@
             "task_id": "",
             "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
             "title_zh": "思维树：让大语言模型审慎解题",
+            "nick": "Tree of Thoughts",
+            "short": "Tree of Thoughts",
+            "short_zh": "Tree of Thoughts",
             "authors": ["Shunyu Yao"],
             "org": "",
             "published": "2023-05-06",
@@ -812,6 +884,9 @@
             "task_id": "t_fx220111903",
             "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
             "title_zh": "思维链提示激发大语言模型的推理能力",
+            "nick": "CoT",
+            "short": "CoT",
+            "short_zh": "CoT",
             "authors": ["Jason Wei", "Coauthor One"],
             "org": "",
             "published": "2022-01-04",

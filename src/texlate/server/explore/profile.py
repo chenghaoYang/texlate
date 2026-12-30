@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from itertools import count, zip_longest
 from typing import TYPE_CHECKING, Literal
 
 from texlate.server.explore.cards import library_cards
@@ -19,6 +20,8 @@ from texlate.server.schemas.art import HUES
 from texlate.server.schemas.explore import Job, Profile, Signals, Theme
 
 if TYPE_CHECKING:
+    from collections.abc import Container
+
     from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.explore import Month, ProfileAction
 
@@ -87,12 +90,7 @@ def profile_of(corpus: Corpus, job: Job | None = None) -> Profile:
 
 
 def _clusters(corpus: Corpus) -> list[Cluster]:
-    custom = {
-        tid: each.name
-        for tid, each in corpus.profile.directions.items()
-        if each.custom and not each.removed
-    }
-    return cluster(corpus, custom)
+    return cluster(corpus, corpus.profile.wanted())
 
 
 def _theme(
@@ -103,7 +101,9 @@ def _theme(
     auto = next(filter(None, names), "")
     title = saved.title_en if corpus.lang == "en" else saved.title
     words = [t.en if corpus.lang == "en" else t.zh for t in each.topics]
-    queries = [*saved.queries, *(topic.queries[0] for topic in each.topics)]
+    # 先取各主题的第一种说法，主题少的再补上别的说法。
+    spoken = zip_longest(*(topic.queries for topic in each.topics))
+    queries = [*saved.queries, *(query for row in spoken for query in row if query)]
     weight = _WANTED if saved.custom and not each.papers else math.sqrt(share)
     weight *= 1 + _NUDGE * _leaning(corpus, each.id)
     return Theme(
@@ -117,6 +117,7 @@ def _theme(
         weight=round(
             max(_LEAST, min(1.0, weight)) if saved.weight is None else saved.weight, 3
         ),
+        tuned=saved.weight is not None,
         trend=trend_of(saved.months),
         pinned=saved.pinned,
         muted=saved.muted,
@@ -245,10 +246,18 @@ def _add(corpus: Corpus, action: ProfileAction) -> bool:
             return True
     if any(title_key(theme.name) == wanted for theme in themes_of(corpus)):
         return True
-    tid = "own-" + hashlib.sha256(wanted.encode()).hexdigest()[:10]
-    directions[tid] = Direction(name=action.name, custom=True, weight=action.weight)
+    directions[_own_id(wanted, directions)] = Direction(
+        name=action.name, custom=True, weight=action.weight
+    )
     settle_hues(corpus)
     return True
+
+
+def _own_id(name: str, taken: Container[str]) -> str:
+    """自建方向的编号，由名字算出；已经给了别的方向（它后来改了名）就换一个。"""
+    names = (f"{name} {n}" if n > 1 else name for n in count(1))
+    ids = (f"own-{hashlib.sha256(it.encode()).hexdigest()[:10]}" for it in names)
+    return next(tid for tid in ids if tid not in taken)
 
 
 __all__ = ["edit", "profile_of", "settle_hues", "themes_of", "trend_of"]

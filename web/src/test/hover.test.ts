@@ -186,7 +186,7 @@ describe("收起", () => {
             new KeyboardEvent("keydown", { bubbles: true, ...init }),
         );
 
-    it.each(["pointerdown", "scroll", "dragstart"])(
+    it.each(["pointerdown", "scroll", "dragstart", "resize"])(
         "%s 时，正等着的和开着的都立刻收起",
         async (type) => {
             const { card } = spot();
@@ -228,6 +228,45 @@ describe("收起", () => {
         key({ key: "Escape" });
         expect(outer).toHaveBeenCalledOnce();
         document.body.removeEventListener("keydown", outer);
+    });
+});
+
+describe("点开的", () => {
+    async function opened() {
+        const [a, b] = [spot("甲"), spot("乙")];
+        a.card.enter(moved);
+        await after(400);
+        const press = () =>
+            a.trigger.dispatchEvent(
+                new Event("pointerdown", { bubbles: true }),
+            );
+        press();
+        a.card.toggle(false);
+        return { a, b, press };
+    }
+
+    it("已经弹出的原样留住，指针移开不关，路过别处也不换", async () => {
+        const { a, b } = await opened();
+        expect(a.card.shown()).toEqual({ content: "甲", byKey: false });
+        expect(a.load).toHaveBeenCalledOnce();
+        a.card.leave();
+        b.card.enter(moved);
+        await after(2000);
+        expect(a.card.shown()).toBeDefined();
+        expect(b.card.shown()).toBeUndefined();
+    });
+
+    it("再点一下收起，点别处也收起", async () => {
+        const { a, b, press } = await opened();
+        press();
+        expect(a.card.shown()).toBeDefined();
+        a.card.toggle(false);
+        expect(a.card.shown()).toBeUndefined();
+        a.card.toggle(false);
+        await after(0);
+        expect(a.card.shown()).toBeDefined();
+        b.trigger.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        expect(a.card.shown()).toBeUndefined();
     });
 });
 

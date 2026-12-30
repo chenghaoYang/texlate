@@ -15,6 +15,8 @@ const months = [
     "Dec",
 ];
 const papers = (n: number) => `${n} ${n === 1 ? "paper" : "papers"}`;
+/** 日期中间不换行：起止两个写不下时，各占一行 */
+const solid = (date: string) => date.replaceAll(" ", "\u00a0");
 
 export const s = pick(
     {
@@ -35,9 +37,12 @@ export const s = pick(
             time: "按时间排列",
             citation: "按引用排列",
         },
-        meaningHint: "越近越像，不表示引用。点越大，被你库里越多论文引用",
-        timeHint: "从左到右是年月，每个方向一行。论文多的时段画得更宽",
-        citationHint: "从左到右是年月。越高，被你库里越多论文引用",
+        /** 图例的两句话，窄时各占一行 */
+        hint: {
+            meaning: ["越近越像，不表示引用。", "点越大，被你库里越多论文引用"],
+            time: ["从左到右是年月，每个方向一行。", "论文多的时段画得更宽"],
+            citation: ["从左到右是年月。", "越高，被你库里越多论文引用"],
+        },
 
         kinds: "显示哪些论文",
         library: "论文库里的",
@@ -62,7 +67,7 @@ export const s = pick(
         when: (y: number, m: number) => `${y} 年 ${m + 1} 月`,
         within: (y: number, a: number, b: number) =>
             `${y} 年 ${a + 1} 至 ${b + 1} 月`,
-        between: (a: string, b: string) => `${a}至 ${b}`,
+        between: (a: string, b: string) => `${solid(a)}至 ${solid(b)}`,
         before: (y: number) => `${y} 年以前`,
         earlier: "更早",
         undated: "日期不详",
@@ -94,18 +99,11 @@ export const s = pick(
         quarters: "近四个季度",
         lead: (name: string, n: number) => `${name} ${n} 篇`,
 
-        open: "打开",
         read: "继续阅读",
         translate: "翻译并收入",
         save: "稍后读",
         saved: "已保存",
-        unsave: "移出稍后读",
-        peek: "速览",
-        ask: "问问这篇论文",
-        askTitle: "提问",
-        copyLink: "拷贝 arXiv 链接",
-        copied: "已拷贝链接",
-        copyFailed: "没有拷贝成功，请再试一次",
+        moveTo: "移到分组",
         authors: (names: string[]) =>
             names.length > 2
                 ? `${names[0]} 等 ${names.length} 人`
@@ -132,15 +130,8 @@ export const s = pick(
         noLink: "在星图里没有路径把这两篇连起来。",
         askLink: "这两篇论文之间有什么联系？",
         askLinkShort: "问问它们的联系",
-        compareTwo: "对比",
 
-        chosen: (n: number) => `已选 ${n} 篇`,
-        compare: "对比这几篇",
-        compareAsk:
-            "对比这几篇论文：各自解决什么问题，做法有什么不同，结论是否一致？",
-        askThese: "就这几篇提问",
         askLimit: (n: number) => `一次最多带 ${n} 篇，已留下最有代表性的`,
-        clearChosen: "取消选择",
         addOne: "加入多选",
         dropOne: "移出多选",
         chooseAll: "选中这里的全部论文",
@@ -172,9 +163,23 @@ export const s = pick(
         bareText:
             "论文按内容远近聚成一座座岛，常被它们引用的论文也会补进来。论文越多，看得越清楚。",
         addPaper: "添加论文",
-        filteredOut: "这段时间里没有论文",
+        filteredOut: "没有符合条件的论文",
 
         help: "方向键在论文之间移动，按住 Shift 再按是多选；回车打开，空格速览，0 看全图，斜杠搜索，L 换成列表，Esc 退回一步。",
+        /** 快捷键帮助里不是命令的那几行 */
+        keys: {
+            shiftArrows: "⇧ 方向键",
+            shiftClick: "⇧ 点按",
+            metaClick: "⌘ 点按",
+            shiftDrag: "⇧ 拖动",
+            doubleClick: "双击",
+            walk: "走到那个方向上最近的论文",
+            gather: "把走到的论文也选上",
+            toggle: "加选或去掉一篇",
+            lasso: "圈选一片论文",
+            dive: "打开论文，在空白处是放大",
+            back: "退回一步",
+        },
         mapLabel: "研究星图",
         paperSpoken: (title: string, isle: string, kind: string, n: number) =>
             `${title}。${isle}，${kind}${n ? `，${n} 条关系` : ""}`,
@@ -197,12 +202,20 @@ export const s = pick(
             time: "Arrange by time",
             citation: "Arrange by citations",
         },
-        meaningHint:
-            "Closer means more alike, not cited. Bigger dots are cited by more of your papers",
-        timeHint:
-            "Left to right is time, one row per field. Busier months are drawn wider",
-        citationHint:
-            "Left to right is time. Higher means cited by more of your papers",
+        hint: {
+            meaning: [
+                "Closer: more alike, not cited. ",
+                "Bigger: cited by more of your papers",
+            ],
+            time: [
+                "Time runs right, one row per field. ",
+                "Busier months are drawn wider",
+            ],
+            citation: [
+                "Time runs right. ",
+                "Higher: cited by more of your papers",
+            ],
+        },
 
         kinds: "Papers to show",
         library: "In your library",
@@ -226,7 +239,7 @@ export const s = pick(
         when: (y: number, m: number) => `${months[m]} ${y}`,
         within: (y: number, a: number, b: number) =>
             `${months[a]} – ${months[b]} ${y}`,
-        between: (a: string, b: string) => `${a} – ${b}`,
+        between: (a: string, b: string) => `${solid(a)} – ${solid(b)}`,
         before: (y: number) => `Before ${y}`,
         earlier: "Earlier",
         undated: "Undated",
@@ -259,18 +272,11 @@ export const s = pick(
         quarters: "Last four quarters",
         lead: (name: string, n: number) => `${name} ${n}`,
 
-        open: "Open",
         read: "Continue reading",
         translate: "Translate and add",
         save: "Save for later",
         saved: "Saved",
-        unsave: "Remove from saved",
-        peek: "Quick look",
-        ask: "Ask about this paper",
-        askTitle: "Ask",
-        copyLink: "Copy arXiv link",
-        copied: "Link copied",
-        copyFailed: "Couldn’t copy. Try again",
+        moveTo: "Move to group",
         authors: (names: string[]) =>
             names.length > 2
                 ? `${names[0]} and ${names.length - 1} others`
@@ -297,16 +303,9 @@ export const s = pick(
         noLink: "No path on the map links these two.",
         askLink: "How are these two papers related?",
         askLinkShort: "Ask how they relate",
-        compareTwo: "Compare",
 
-        chosen: (n: number) => `${papers(n)} selected`,
-        compare: "Compare these",
-        compareAsk:
-            "Compare these papers: what problem does each solve, how do the methods differ, and do the conclusions agree?",
-        askThese: "Ask about these",
         askLimit: (n: number) =>
             `Up to ${n} papers at a time; the most representative ones were kept`,
-        clearChosen: "Clear selection",
         addOne: "Add to selection",
         dropOne: "Remove from selection",
         chooseAll: "Select every paper here",
@@ -339,9 +338,22 @@ export const s = pick(
         bareText:
             "Papers gather into islands by how alike they are, and the papers they often cite are added too. The more you have, the clearer it gets.",
         addPaper: "Add a paper",
-        filteredOut: "No papers in this period",
+        filteredOut: "No papers match",
 
         help: "Arrow keys move between papers, hold Shift to select several. Return opens, Space is a quick look, 0 shows the whole map, slash searches, L switches to the list, Esc goes back a step.",
+        keys: {
+            shiftArrows: "⇧ Arrow keys",
+            shiftClick: "⇧ Click",
+            metaClick: "⌘ Click",
+            shiftDrag: "⇧ Drag",
+            doubleClick: "Double-click",
+            walk: "Go to the nearest paper that way",
+            gather: "Select the papers you pass, too",
+            toggle: "Add or remove a paper",
+            lasso: "Circle a group of papers",
+            dive: "Open a paper, or zoom in on empty space",
+            back: "Go back a step",
+        },
         mapLabel: "Research atlas",
         paperSpoken: (title: string, isle: string, kind: string, n: number) =>
             `${title}. ${isle}, ${kind}${n ? `, ${n} links` : ""}`,
@@ -354,12 +366,16 @@ export const kindName = {
     candidate: s.candidateShort,
 };
 
+/** 哪一年哪一月；不足一个月的零头不算 */
+export const monthText = (month: number): string =>
+    s.when(Math.floor(month / 12), Math.floor(month) % 12);
+
 /** 起止月份写成一句，同年不重复写年份 */
 export function spanText([from, to]: readonly [number, number]): string {
     const [a, b] = [Math.floor(from / 12), Math.floor(to / 12)];
-    if (from === to) return s.when(a, from % 12);
+    if (from === to) return monthText(from);
     if (a === b) return s.within(a, from % 12, to % 12);
-    return s.between(s.when(a, from % 12), s.when(b, to % 12));
+    return s.between(monthText(from), monthText(to));
 }
 
 /** 本机助手的名字，两种语言写法相同 */

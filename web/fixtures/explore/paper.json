@@ -5,6 +5,9 @@
         "task_id": "",
         "title": "s1: Simple test-time scaling",
         "title_zh": "s1：简单的测试时扩展",
+        "nick": "s1",
+        "short": "s1",
+        "short_zh": "s1",
         "authors": [
             "Niklas Muennighoff",
             "Coauthor One"
@@ -49,6 +52,9 @@
                 "task_id": "t_fx240803314",
                 "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
                 "title_zh": "优化测试时算力可以比扩大参数更有效",
+                "nick": "",
+                "short": "Scaling LLM Test-Time Compute Optimally",
+                "short_zh": "优化测试时算力可以比扩大参数更有效",
                 "authors": [
                     "Charlie Snell",
                     "Coauthor One",
@@ -93,6 +99,9 @@
                 "task_id": "t_fx240203300",
                 "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
                 "title_zh": "DeepSeekMath：开放模型数学推理的新高度",
+                "nick": "DeepSeekMath",
+                "short": "DeepSeekMath",
+                "short_zh": "DeepSeekMath",
                 "authors": [
                     "Zhihong Shao",
                     "Coauthor One"
@@ -136,6 +145,9 @@
                 "task_id": "",
                 "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
                 "title_zh": "重新审视 R1-Zero 式训练",
+                "nick": "Dr. GRPO",
+                "short": "Dr. GRPO",
+                "short_zh": "Dr. GRPO",
                 "authors": [
                     "Zichen Liu",
                     "Coauthor One"
@@ -176,5 +188,6 @@
     "links": {
         "arxiv": "https://arxiv.org/abs/2501.19393",
         "alphaxiv": "https://www.alphaxiv.org/abs/2501.19393"
-    }
+    },
+    "note": ""
 }

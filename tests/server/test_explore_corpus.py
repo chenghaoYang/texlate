@@ -15,18 +15,18 @@ import pytest
 from conftest import force_status, mk_task_row, store_call
 from explore_library import library, paper, reference
 
+from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
 from texlate.server.explore.corpus import (
     Corpus,
     CorpusLoader,
     LibraryPaper,
-    Reference,
-    count_mentions,
     published_of,
-    read_references,
 )
+from texlate.server.explore.references import Reference, count_mentions, read_references
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, cosine, shared_terms, tokens
+from texlate.server.library_entry import EntryLoader
 from texlate.server.schemas.blocks import Cite, ProseBlock, StatsBlock, iter_cites
 from texlate.server.schemas.explore import PaperCard, SavedPapers
 
@@ -107,6 +107,36 @@ def test_references_fall_back_to_typeset_entries(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("written", "title"),
+    [
+        (
+            "Aide: Ai-driven exploration in the space of code",
+            "Aide: AI-driven exploration in the space of code",
+        ),
+        (
+            "Zebra-cot: a dataset for llms on 3d puzzles",
+            "Zebra-CoT: a dataset for LLMs on 3D puzzles",
+        ),
+        (
+            "Coupled learning for language models, 2026",
+            "Coupled learning for language models",
+        ),
+        (
+            "Does it really help reasoning? In The Annual Conference on Everything, 2025",
+            "Does it really help reasoning?",
+        ),
+        ("Plan ahead with a tail wind", "Plan ahead with a tail wind"),
+    ],
+)
+def test_titles_get_back_what_the_bibliography_changed(
+    tmp_path: Path, written: str, title: str
+) -> None:
+    bib = f"@article{{a,\n title={{{written}}},\n year={{2025}}}}"
+    (ref,) = read_references(_tar(tmp_path / "a.tar", main__bib=bib))
+    assert ref.title == title
+
+
 def test_organisation_authors_do_not_hide_the_title(tmp_path: Path) -> None:
     items = (
         r"\bibitem{r1} DeepSeek-AI. \newblock DeepSeek-R1: Incentivizing Reasoning."
@@ -138,6 +168,10 @@ def test_only_references_cited_in_the_text_count(tmp_path: Path) -> None:
     # 键名读不出来时宁可全部保留，但不声称提到过几次
     unknown = read_references(source, count_mentions(tmp_path / "missing.json"))
     assert [ref.mentions for ref in unknown] == [0, 0, 0]
+    # 一时读不出来的不能记成一次也没提到
+    dual.chmod(0)
+    with pytest.raises(UnreadableError):
+        count_mentions(dual)
 
 
 def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> None:
@@ -220,6 +254,7 @@ def _loader(client: TestClient) -> CorpusLoader:
         settings_store=state.settings_store,
         task_dir=lambda tid: state.data_dir / "tasks" / tid,
     )
+    deps.entries = EntryLoader(cast("AppDeps", deps))
     return CorpusLoader(cast("AppDeps", deps))
 
 

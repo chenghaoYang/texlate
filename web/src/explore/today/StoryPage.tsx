@@ -11,24 +11,35 @@ import {
     Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { Edition, Story } from "../../api/client";
+import type { Edition, PaperCard, Story } from "../../api/client";
 import { BlockList } from "../../blocks/BlockView";
 import Icon from "../../components/Icon";
 import { calmMotion } from "../../motion/spring";
+import { firstSentence } from "../../paper/gist";
 import PaperLockup from "../../paper/PaperLockup";
 import { roam } from "../../paper/roam";
 import { navigate } from "../../router";
+import { assistantName } from "../../stores/assistants";
+import { holdPlace } from "../../typography/hold";
+import { provideLongText } from "../../typography/settings";
+import TypeButton from "../../typography/TypeButton";
 import { provideCommands } from "../../ui/commands";
 import Title from "../../ui/Title";
 import { FACES } from "./faces";
+import Headline from "./Headline";
+import { askLabel } from "./names";
 import { printed } from "./StoryCard";
-import { agentName, s } from "./strings";
+import { s } from "./strings";
 import { createUnfold } from "./unfold";
 import "./story.css";
 
 export interface StoryPageProps {
     story: Story;
+    /** 这一期的故事，按今日页上从上到下、从左到右的先后 */
+    order: readonly Story[];
     edition: Edition;
+    /** 这一期是往期 */
+    past: boolean;
     /** 为假时收回卡片，收完后 onGone */
     open: boolean;
     /** 今日页里的那张卡；reveal 时先把它滚进画面 */
@@ -52,8 +63,8 @@ export default function StoryPage(props: StoryPageProps) {
     let dim!: HTMLDivElement;
 
     const place = () =>
-        props.edition.stories.findIndex(({ id }) => id === props.story.id);
-    const beside = (by: 1 | -1) => props.edition.stories[place() + by];
+        props.order.findIndex(({ id }) => id === props.story.id);
+    const beside = (by: 1 | -1) => props.order[place() + by];
     const papers = () =>
         props.story.papers.flatMap((key) => props.edition.papers[key] ?? []);
     /** 正文里已经列过论文的，后面不再列一遍 */
@@ -61,7 +72,7 @@ export default function StoryPage(props: StoryPageProps) {
         props.story.blocks.some((block) => block.type === "papers");
 
     onMount(() => {
-        const unfold = createUnfold({ layer, cover, rest: [words, bar], dim });
+        const unfold = createUnfold({ layer, cover, words, bar, dim });
         const quiet = () => props.still() || calmMotion();
         if (quiet()) unfold.jump(1);
         else void unfold.go(1, props.card(false));
@@ -79,17 +90,22 @@ export default function StoryPage(props: StoryPageProps) {
         );
         onCleanup(unfold.stop);
     });
+    provideLongText({
+        text: () => words.textContent,
+        hold: (change) => holdPlace(scroller, change),
+    });
 
     const turn = (by: 1 | -1) => {
         const next = beside(by);
         if (next) props.onTurn(next);
     };
+    const back = () => (props.past ? s.backPast : s.back);
     provideCommands(() => ({
         subject: props.story.title,
         commands: [
             {
                 id: "story-back",
-                label: s.back,
+                label: back(),
                 icon: "chevronLeft",
                 keys: "⎋",
                 disabled: !props.open,
@@ -140,18 +156,21 @@ export default function StoryPage(props: StoryPageProps) {
                             <button
                                 type="button"
                                 class="ui-icon story-back"
-                                aria-label={s.back}
-                                title={`${s.back} ⎋`}
+                                aria-label={back()}
+                                title={`${back()} ⎋`}
                                 onClick={() => props.onLeave()}
                             >
                                 <Icon name="chevronLeft" size={17} />
-                                {s.title}
+                                {props.past ? s.past : s.title}
                             </button>
                         </span>
                         <span class="ui-bar-title" aria-hidden="true">
-                            {props.story.title}
+                            <Title text={props.story.title} />
                         </span>
                         <div class="ui-bar-tools">
+                            <span class="ui-tools">
+                                <TypeButton />
+                            </span>
                             <span class="ui-tools story-pager">
                                 <button
                                     type="button"
@@ -164,7 +183,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     <Icon name="chevronLeft" size={17} />
                                 </button>
                                 <span>
-                                    {place() + 1}/{props.edition.stories.length}
+                                    {place() + 1}/{props.order.length}
                                 </span>
                                 <button
                                     type="button"
@@ -197,10 +216,15 @@ export default function StoryPage(props: StoryPageProps) {
                             <header>
                                 <p class="story-kicker">{props.story.kicker}</p>
                                 <h1 id="story-title">
-                                    <Title text={props.story.title} clauses />
+                                    <Headline
+                                        story={props.story}
+                                        papers={papers()}
+                                    />
                                 </h1>
                                 <Show when={props.story.dek}>
-                                    <p class="story-lead">{props.story.dek}</p>
+                                    <p class="story-lead">
+                                        <Title text={props.story.dek} />
+                                    </p>
                                 </Show>
                                 <p class="story-by">
                                     {s.byline(
@@ -208,7 +232,7 @@ export default function StoryPage(props: StoryPageProps) {
                                         props.story.by === "agent" &&
                                             props.edition.agent
                                             ? s.byAgent(
-                                                  agentName(
+                                                  assistantName(
                                                       props.edition.agent,
                                                   ),
                                               )
@@ -230,7 +254,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     </For>
                                 </section>
                             </Show>
-                            <AskOn story={props.story} />
+                            <AskOn story={props.story} papers={papers()} />
                             <Show when={beside(1)}>
                                 {(next) => (
                                     <button
@@ -257,6 +281,14 @@ export default function StoryPage(props: StoryPageProps) {
                                             <strong>
                                                 <Title text={next().title} />
                                             </strong>
+                                            <span>
+                                                <b>{next().kicker}</b>
+                                                <Title
+                                                    text={firstSentence(
+                                                        next().dek,
+                                                    )}
+                                                />
+                                            </span>
                                         </span>
                                         <Icon name="chevronRight" size={17} />
                                     </button>
@@ -271,8 +303,9 @@ export default function StoryPage(props: StoryPageProps) {
 }
 
 /** 带着这则故事的论文去提问 */
-function AskOn(props: { story: Story }) {
+function AskOn(props: { story: Story; papers: PaperCard[] }) {
     const [text, setText] = createSignal("");
+    const label = () => askLabel(props.story, props.papers);
     const ready = () => ASKING.includes(props.story.format);
     const question = () => text().trim() || (ready() ? props.story.title : "");
     return (
@@ -288,12 +321,14 @@ function AskOn(props: { story: Story }) {
                 });
             }}
         >
-            <h2>{s.askMore}</h2>
+            <h2>
+                <Title text={label()} />
+            </h2>
             <div>
                 <input
                     type="text"
                     value={text()}
-                    aria-label={s.askMore}
+                    aria-label={label()}
                     placeholder={ready() ? props.story.title : s.askHint}
                     onInput={(e) => setText(e.currentTarget.value)}
                 />

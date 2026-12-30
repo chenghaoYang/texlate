@@ -358,6 +358,10 @@ const tp = createTransport({
                         "progress",
                         translateBandPct(e.done, e.total),
                     );
+                    setState("tasks", i, "counters", {
+                        done: e.done,
+                        total: e.total,
+                    });
                 }
                 // 一帧一次 produce：空洞补齐+落位先在 draft 上算完再统一
                 // 落盘——跳到 seq=N 时逐格 setState 是 N 笔写（seq 上限
@@ -412,6 +416,10 @@ const tp = createTransport({
                 if (i >= 0) {
                     setState("tasks", i, "status", status);
                     setState("tasks", i, "progress", 100);
+                    // 首页图的地址要靠修订号；它只增不减
+                    setState("tasks", i, "published_rev", (rev) =>
+                        Math.max(rev, e.published_rev ?? 0),
+                    );
                     // 拷一份——e.artifacts 已随 live.done 入 store，同对象入
                     // 第二路径会共用节点，后续 reconcile 会改穿 live.done
                     setState("tasks", i, "artifacts", { ...e.artifacts });
@@ -659,6 +667,7 @@ export const taskStore = {
             warnings: [],
             published_rev: 0,
             last_seq: 0,
+            art: { motif: "field", hue: 255, seed: 0 },
             created_at: Math.floor(it.at / 1000),
             updated_at: Math.floor(it.at / 1000),
             arxiv_id: it.arxiv,

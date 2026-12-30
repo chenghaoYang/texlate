@@ -13,6 +13,7 @@ import { Portal } from "solid-js/web";
 import type { PaperFigure } from "../api/client";
 import Icon from "../components/Icon";
 import { flyFrom, play, SMOOTH } from "../motion/spring";
+import { takeAfter } from "../ui/figures";
 import { holdModal } from "../ui/modal";
 import { s } from "./strings";
 
@@ -70,8 +71,10 @@ function Stage(props: ViewerProps & { at: number }) {
             duration: 160,
             easing: "ease-out",
         });
-        const from = props.origin?.getBoundingClientRect();
-        if (from) flyFrom(picture, from, SMOOTH);
+        if (props.origin) {
+            takeAfter(picture, props.origin.querySelector("img"));
+            flyFrom(picture, props.origin.getBoundingClientRect(), SMOOTH);
+        }
         let base = 1;
         const start = (e: Event) => {
             e.preventDefault();
@@ -134,28 +137,43 @@ function Stage(props: ViewerProps & { at: number }) {
                     if (e.target === e.currentTarget) props.onClose();
                 }}
             >
-                <img
-                    ref={(el) => (picture = el)}
-                    src={image().url}
-                    width={image().width}
-                    height={image().height}
-                    alt={props.label}
-                    draggable={false}
-                    style={{
-                        translate: `${view().x}px ${view().y}px`,
-                        scale: view().scale,
-                    }}
-                    onPointerDown={(e) => {
-                        if (!e.button)
-                            e.currentTarget.setPointerCapture?.(e.pointerId);
-                    }}
-                    onPointerMove={(e) => {
-                        if (e.buttons & 1) pan(e.movementX, e.movementY);
-                    }}
-                    onDblClick={(e) =>
-                        zoom(view().scale > 1 ? 1 : 2.5, e.clientX, e.clientY)
-                    }
-                />
+                {/* 每张图各用一个元素：换张时先前那张的样子不会沾到下一张上 */}
+                <Show when={image()} keyed>
+                    {({ url, width, height }) => (
+                        <img
+                            ref={(el) => (picture = el)}
+                            class="paper-figure"
+                            src={url}
+                            width={width}
+                            height={height}
+                            alt={props.label}
+                            draggable={false}
+                            style={{
+                                "--ratio": width / height || 1,
+                                "--own": `${width}px`,
+                                translate: `${view().x}px ${view().y}px`,
+                                scale: view().scale,
+                            }}
+                            onPointerDown={(e) => {
+                                if (!e.button)
+                                    e.currentTarget.setPointerCapture?.(
+                                        e.pointerId,
+                                    );
+                            }}
+                            onPointerMove={(e) => {
+                                if (e.buttons & 1)
+                                    pan(e.movementX, e.movementY);
+                            }}
+                            onDblClick={(e) =>
+                                zoom(
+                                    view().scale > 1 ? 1 : 2.5,
+                                    e.clientX,
+                                    e.clientY,
+                                )
+                            }
+                        />
+                    )}
+                </Show>
             </div>
             <div class="bk-viewer-foot">
                 {props.children}

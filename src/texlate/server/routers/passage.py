@@ -1,4 +1,4 @@
-"""引文定位接口：一句话在原文哪一页的什么位置，以及标好这句话的局部截图。"""
+"""引文定位接口：一句话在原文哪一页的什么位置，标好这句话的局部截图，以及它的上下文。"""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Query, Request, Response
 
-from texlate.server._common import task_file_path
+from texlate.server._common import published_input_root, task_file_path
+from texlate.server.explore.context import context_of
+from texlate.server.explore.passages import Translation
 from texlate.server.http import _api_error
 from texlate.server.passage import Passage, locate, picture
-from texlate.server.schemas.passage import PassageLine, PassageSpot
+from texlate.server.schemas.passage import PassageContext, PassageLine, PassageSpot
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -19,8 +21,8 @@ if TYPE_CHECKING:
 
     from texlate.server.routers.deps import AppDeps
 
-#: 原文 PDF 不随重新翻译变化，同一句话的位置可以留着用。
-_KEPT = "private, max-age=3600"
+#: 来回划过同一处时不必再找；原文重编以后位置会变，不久留。
+_KEPT = "private, max-age=60"
 
 _Page = Annotated[int, Query(ge=1)]
 _Quote = Annotated[str, Query(min_length=1, max_length=2000)]
@@ -71,3 +73,23 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             raise _api_error(404, "这一页画不出来", "not_found")
         request.state.cache_control = _KEPT
         return Response(image, media_type="image/svg+xml")
+
+    @app.get("/api/task/{task_id}/passage/context")
+    async def passage_context(
+        request: Request, task_id: str, page: _Page, quote: _Quote
+    ) -> PassageContext:
+        """引文在译本里的前后文与译文；译本里对不上时 404，这时多半引的是表格或公式。"""
+        row = deps.get_task(request, task_id)
+        dual = task_file_path(deps, task_id, "dual_json")
+        found = None
+        if dual is not None:
+            base = published_input_root(deps.task_dir(task_id), row) / "base"
+            translation = Translation(
+                dual, row["published_rev"], base, str(row["main_tex"] or "")
+            )
+            async with slots:
+                found = await asyncio.to_thread(context_of, translation, quote, page)
+        if found is None:
+            raise _api_error(404, "译稿里没有找到这句话", "not_found")
+        request.state.cache_control = _KEPT
+        return found

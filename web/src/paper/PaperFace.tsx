@@ -1,10 +1,13 @@
 // PaperFace —— 论文的「脸」。收进论文库的用真实首页，一眼认得出是哪篇；还没收进来的
 // 用剪纸封面，题目印在上半张。同一个书架里，哪些是自己的因此看得出来。
 
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { reachable } from "../api/reach";
+import { toneOf } from "../art/look";
 import PaperArt from "../art/PaperArt";
 import { paperPalette } from "../art/paper";
+import { titleOf } from "../explore/papers";
 import { interfaceScheme } from "../theme/preferences";
 
 /** 比这更窄时题目印上去也认不出，整张都留给图案 */
@@ -30,15 +33,24 @@ const seen = new Set<string>();
 export default function PaperFace(props: { paper: PaperCard; class?: string }) {
     const [loaded, setLoaded] = createSignal("");
     const [broken, setBroken] = createSignal("");
+    // 断开时没取到的，恢复后再取
+    createEffect(on(reachable, (up) => up && setBroken("")));
     const page = () => {
         const { task_id, image } = props.paper;
         return task_id && image !== broken() ? image : "";
     };
-    const palette = () => paperPalette(props.paper.art.hue, interfaceScheme());
+    const title = () => titleOf(props.paper, false);
+    const tone = () => toneOf(props.paper.art);
+    const palette = () =>
+        paperPalette(
+            props.paper.art.hue,
+            interfaceScheme(),
+            // 首页还在路上时是一张淡彩的纸，不是白板，也不是封面的深色
+            page() ? "white" : tone(),
+        );
     return (
         <span
             class={`paper-face ${props.class ?? ""}`}
-            // 首页还在路上时是一张淡彩的纸，不是白板
             style={{ background: palette().sheet(1) }}
             aria-hidden="true"
         >
@@ -48,6 +60,7 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                     <>
                         <PaperArt
                             art={props.paper.art}
+                            tone={tone()}
                             plate={(width) => (width < LEGIBLE ? 0 : PLATE)}
                             plateAt="top"
                         />
@@ -56,10 +69,10 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                             lang="en"
                             style={{
                                 color: palette().ink,
-                                "font-size": `max(7px, ${titleSize(props.paper.title)}cqi)`,
+                                "font-size": `max(7px, ${titleSize(title())}cqi)`,
                             }}
                         >
-                            {props.paper.title}
+                            {title()}
                         </b>
                     </>
                 }

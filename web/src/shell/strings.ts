@@ -25,6 +25,7 @@ export const sh = pick(
         schemes: { auto: "跟随系统", light: "浅色", dark: "深色" },
         settingsMenu: "设置…",
         keyHelp: "键盘快捷键",
+        news: "新功能",
         keys: {
             search: "搜索快捷键",
             none: "没有对得上的快捷键",
@@ -92,6 +93,7 @@ export const sh = pick(
         schemes: { auto: "Match System", light: "Light", dark: "Dark" },
         settingsMenu: "Settings…",
         keyHelp: "Keyboard Shortcuts",
+        news: "What’s New",
         keys: {
             search: "Search shortcuts",
             none: "No matching shortcuts",

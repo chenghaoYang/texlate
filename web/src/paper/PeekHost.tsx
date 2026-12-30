@@ -5,30 +5,38 @@ import {
     createEffect,
     createMemo,
     createSignal,
+    ErrorBoundary,
     on,
     onCleanup,
     Show,
     untrack,
 } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { showTopic } from "../explore/charts/chart";
 import {
+    alphaxivOf,
     closePeek,
     loadSaved,
+    onlyOnAlphaxiv,
     openPaper,
     peek,
+    readableTask,
     stepPeek,
     titleOf,
     toggleSaved,
+    translatePaper,
     type Peek,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { navigate, type Route } from "../router";
+import { hrefOf, navigate, route } from "../router";
+import { toast } from "../stores/toastStore";
 import { matches } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
 import Sheet from "../ui/Sheet";
-import { fetchFaces, forget, isReady, prepare } from "./glance";
+import { fetchFaces, fetchGuide, forget, isReady, prepare } from "./glance";
 import PeekBody from "./PeekBody";
 import { frameOf } from "./peekFrame";
+import { s } from "./strings";
 
 /** 按住空格超过这么久算「看一眼」，松手就收起 */
 const GLANCE_MS = 250;
@@ -41,7 +49,7 @@ const MOST_PX = 2400;
 
 const viewport = () => ({ width: innerWidth, height: innerHeight });
 
-export default function PeekHost() {
+function Host() {
     let dismiss = closePeek;
     let piece: HTMLElement | undefined;
     const [view, setView] = createSignal(viewport());
@@ -92,7 +100,9 @@ export default function PeekHost() {
             const near = untrack(() => peek()?.step?.near?.() ?? []);
             void (async () => {
                 await prepare(item.paper, at);
-                if (shown() === item) await fetchFaces(item.paper, at);
+                if (shown() !== item) return;
+                void fetchGuide(item.paper);
+                await fetchFaces(item.paper, at);
                 for (const paper of near) {
                     if (shown() !== item) return;
                     await prepare(paper, at);
@@ -102,16 +112,12 @@ export default function PeekHost() {
         onCleanup(() => window.clearTimeout(rest));
     });
 
-    const go = (to: Route) => {
-        closePeek();
-        navigate(to);
-    };
     const open = (paper: PaperCard) => {
-        if (paper.task_id) {
-            closePeek();
-            openPaper(paper);
-        } else if (paper.arxiv_id)
-            go({ page: "home", arxivId: paper.arxiv_id });
+        if (onlyOnAlphaxiv(paper))
+            return void window.open(alphaxivOf(paper), "_blank", "noopener");
+        closePeek();
+        if (readableTask(paper)) openPaper(paper);
+        else translatePaper(paper);
     };
     /** 收起后焦点落到最后看的那一篇，接着用方向键从它走 */
     const close = () => {
@@ -120,27 +126,54 @@ export default function PeekHost() {
         stop?.focus({ preventScroll: true });
     };
 
+    // 速览讲的是底下那一处的论文，去了别处就收起。星图里换篇时地址也跟着变，不算
+    const place = createMemo(() => {
+        const at = route();
+        return at.page === "atlas" ? at.page : hrefOf(at);
+    });
+    createEffect(on(place, closePeek, { defer: true }));
+
+    /** 空格按着还没松 */
+    let space = false;
+    const track = ({ key, type }: KeyboardEvent) => {
+        if (key === " ") space = type === "keydown";
+    };
+    window.addEventListener("keydown", track, true);
+    window.addEventListener("keyup", track, true);
+    onCleanup(() => {
+        window.removeEventListener("keydown", track, true);
+        window.removeEventListener("keyup", track, true);
+    });
+
     createEffect(() => {
         if (!active()) return;
         void loadSaved();
         setView(viewport());
         const since = performance.now();
-        let held = true;
+        /** 是按着空格打开的，还没松手 */
+        let held = space;
         const leave = () => (shown() ? dismiss() : closePeek());
         const down = (e: KeyboardEvent) => {
             const on = e.target instanceof Element ? e.target : null;
-            // 分段控件自己用方向键
-            if (on?.closest("input, textarea, [role='radiogroup']")) return;
+            // 分段控件自己用方向键，弹出的小面板里的按键也不归这里
+            if (on?.closest("input, textarea, [role='radiogroup'], [popover]"))
+                return;
             const pressing = on?.closest("a[href], button");
+            const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
             const paper = peek()!.paper;
-            if (stepPeek(e.key)) e.preventDefault();
-            else if (e.key === " " && !pressing) {
+            if (plain && stepPeek(e.key)) e.preventDefault();
+            else if (plain && e.key === " " && !pressing) {
                 e.preventDefault();
                 if (!e.repeat) leave();
-            } else if (e.key === "Enter" && !pressing) {
+            } else if (plain && e.key === "Enter" && !pressing) {
                 e.preventDefault();
-                open(paper);
-            } else if (matches(e, "S") && singleKeys.get() === "on") {
+                // 打开速览的那一下还按着时不算
+                if (!e.repeat) open(paper);
+            } else if (
+                matches(e, "S") &&
+                singleKeys.get() === "on" &&
+                !onlyOnAlphaxiv(paper)
+            ) {
                 e.preventDefault();
                 void toggleSaved(paper);
             }
@@ -189,12 +222,39 @@ export default function PeekHost() {
                         px={px()}
                         piece={(el) => (piece = el)}
                         onOpen={() => open(item().paper)}
-                        onAsk={() =>
-                            go({ page: "ask", scope: [item().paper.key] })
-                        }
+                        onAsk={() => {
+                            closePeek();
+                            navigate({
+                                page: "ask",
+                                scope: [item().paper.key],
+                            });
+                        }}
+                        onTopic={(topic) => {
+                            closePeek();
+                            showTopic(topic);
+                        }}
                     />
                 )}
             </Show>
         </Sheet>
+    );
+}
+
+/** 速览出了错只收起它自己，不连累整个窗口 */
+export default function PeekHost() {
+    return (
+        <ErrorBoundary
+            fallback={(cause, reset) => {
+                console.error(cause);
+                queueMicrotask(() => {
+                    closePeek();
+                    reset();
+                    toast.err(s.broken, { key: "peek-broken" });
+                });
+                return null;
+            }}
+        >
+            <Host />
+        </ErrorBoundary>
     );
 }

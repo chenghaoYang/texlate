@@ -8,12 +8,14 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Request, Response
 
+from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.server._common import task_file_path
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import CatalogFigure, image_url, load_catalog
 from texlate.server.http import _json_error
 from texlate.server.reading.document import build_document
 from texlate.server.reading.floats import FigurePictures, Picture
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import read_translations
 from texlate.server.schemas.reading import ReadingDocument
 
@@ -31,14 +33,18 @@ def register(app: FastAPI, deps: AppDeps) -> None:
 
     @app.get("/api/task/{task_id}/reading", response_model=ReadingDocument)
     async def task_reading(request: Request, task_id: str) -> Response:
-        """整篇论文的双语重排文档；没有 LaTeX 源码的论文返回 404。"""
+        """整篇论文的双语重排文档；没有 LaTeX 源码时返回 404，源码读不完时返回 422。"""
         row = deps.get_task(request, task_id)
         dual = task_file_path(deps, task_id, "dual_json")
         archive = task_file_path(deps, task_id, "zh_src_zip")
-        paper, catalog = await load_catalog(deps, row)
-        if paper is None or dual is None:
-            return _json_error(404, "没有 LaTeX 源码，不能重排", "no_latex_source")
-        body = await asyncio.to_thread(_render, paper, catalog, row, (dual, archive))
+        try:
+            paper, catalog = await load_catalog(deps, row)
+            if paper is None or dual is None:
+                return _json_error(404, "没有 LaTeX 源码，不能重排", "no_latex_source")
+            files = dual, archive
+            body = await asyncio.to_thread(_render, paper, catalog, row, files)
+        except TooComplexError as cause:
+            return _json_error(422, str(cause), "parse")
         return Response(body, media_type="application/json")
 
 
@@ -53,7 +59,8 @@ def _render(
     pictures = {entry.figure.start: _pictures(entry, task_id, rev) for entry in catalog}
     dual, archive = files
     document = build_document(paper, read_translations(dual), pictures, archive)
-    document["published"] = published_of(str(row.get("arxiv_id") or ""))
+    base, _version = normalize_arxiv_id(str(row.get("arxiv_id") or ""))
+    document["published"] = published_of(base)
     return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
 
 

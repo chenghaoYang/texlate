@@ -4,6 +4,7 @@
 
 - keyless create → 202 建行但 ``status=needs_auth`` 终态不入队 + ``reader_url`` 照带；
 - 同 ``cache_key`` 再撞 needs_auth 行 → 200 ``reused`` 收编同一 task_id（非 409 死信）；
+- 后来有了密钥：接着译或重新贴同一篇，都还是那一条，用现在的服务和模型；
 - ``mock_run`` 标记 done 行 → retry 放行（done→queued）且注入 ``prefer=fresh``/
   ``no_seg_cache`` fresh 口径；非 mock done 行 retry → 409（常规闸不松）；
 - ``X-Texlate-Key`` 常规路径 → 202 ``queued`` 不回归；needs_auth retry 401 契约不回归；
@@ -17,13 +18,23 @@ from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
+import pytest
 from conftest import force_status, get_row, mk_api_task, mk_task_row
+
+from texlate import channels
 
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
 ARXIV = "2401.00001"
+PATH = f"/api/arxiv/{ARXIV}/translate"
 KEY = {"X-Texlate-Key": "sk-test-key"}
+SERVICE = {
+    "id": "mine",
+    "base_url": "https://api.example.org",
+    "api_key": "sk-mine",
+    "models": [{"model": "big", "reasoning_effort": "high"}, {"model": "small"}],
+}
 
 
 def _mk_done(
@@ -107,6 +118,94 @@ class TestKeylessGate:
         r = client.post(f"/api/task/{tid}/retry", json={}, headers=KEY)
         assert r.status_code == HTTPStatus.ACCEPTED, r.text
         assert get_row(client, tid)["status"] == "queued"
+
+
+def _services(client: TestClient, *channels: dict, model: str = "") -> None:
+    """设置里换成这几个服务；``model`` 是默认模型，不写时用第一个。"""
+    client.app.state.runner.channels_store.save(
+        list(channels), route={"channel_id": "auto", "model": model}
+    )
+
+
+def _runs_with(client: TestClient, tid: str) -> tuple[str, str, str]:
+    """排上队的任务会用的（模型，地址，密钥）；任务行里记的要与它一致。"""
+    row, secrets = get_row(client, tid), client.app.state.runner.secrets[tid]
+    assert row["status"] == "queued"
+    assert row["auth_source"] == secrets.source
+    assert row["model"] == secrets.model
+    assert json.loads(row["config_json"])["base_url"] == secrets.base_url
+    return secrets.model, secrets.base_url, secrets.api_key
+
+
+class TestKeyFilledInLater:
+    """没有密钥时贴的论文从没译过，后来有了密钥就照现在的设置译，不另起一条。"""
+
+    def test_continues_with_the_service_added_since(self, client: TestClient) -> None:
+        _services(client)
+        tid = mk_api_task(client, ARXIV)
+        retry = f"/api/task/{tid}/retry"
+        assert client.post(retry).status_code == HTTPStatus.UNAUTHORIZED
+        _services(client, SERVICE)
+        assert client.post(retry).status_code == HTTPStatus.ACCEPTED
+        assert _runs_with(client, tid) == ("big", SERVICE["base_url"], "sk-mine")
+        options = json.loads(get_row(client, tid)["options_json"])
+        assert options["reasoning_effort"] == "high"
+        # 查重也认得它：再贴一次会指回正在译的这一条
+        again = client.post(PATH, json={})
+        assert again.status_code == HTTPStatus.CONFLICT
+        assert again.json()["task_id"] == tid
+
+    @pytest.mark.parametrize("before", [(), ({**SERVICE, "api_key": ""},)])
+    def test_pasting_again_starts_the_same_paper(
+        self, client: TestClient, before: tuple[dict, ...]
+    ) -> None:
+        _services(client, *before)
+        tid = mk_api_task(client, ARXIV)
+        _services(client, SERVICE)
+        assert mk_api_task(client, ARXIV, options={"engine": "xelatex"}) == tid
+        assert _runs_with(client, tid) == ("big", SERVICE["base_url"], "sk-mine")
+        assert json.loads(get_row(client, tid)["options_json"])["engine"] == "xelatex"
+        assert client.get("/api/tasks").json()["total"] == 1
+
+    def test_a_resting_service_asks_to_wait_not_for_a_key(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """渠道刚出过错正在歇着时，密钥是好的，不能叫人去填密钥。"""
+        monkeypatch.setattr(channels, "cooldowns", channels.Cooldowns())
+        _services(client, SERVICE)
+        channels.cooldowns.mark(SERVICE["id"], "", 300)
+        tid = mk_api_task(client, ARXIV)
+        refused = client.post(f"/api/task/{tid}/retry")
+        assert refused.status_code == HTTPStatus.UNAUTHORIZED
+        assert refused.json()["detail"] == "渠道刚才出过错，暂时停用，过几分钟再试"
+        channels.cooldowns.clear()
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+
+    def test_default_model_changed_since(self, client: TestClient) -> None:
+        _services(client, {**SERVICE, "api_key": ""})
+        tid = mk_api_task(client, ARXIV)
+        _services(client, SERVICE, model="small")
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+        assert _runs_with(client, tid)[0] == "small"
+
+    def test_model_asked_for_by_name_stays(self, client: TestClient) -> None:
+        _services(client)
+        tid = mk_api_task(client, ARXIV, model="small")
+        _services(client, SERVICE)
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+        assert _runs_with(client, tid)[0] == "small"
+
+    def test_uploaded_paper_continues_too(self, client: TestClient) -> None:
+        _services(client)
+        paper = (
+            "main.tex",
+            b"\\documentclass{article}\\begin{document}hi",
+            "text/x-tex",
+        )
+        tid = client.post("/api/upload", files={"file": paper}).json()["task_id"]
+        _services(client, SERVICE)
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+        assert _runs_with(client, tid) == ("big", SERVICE["base_url"], "sk-mine")
 
 
 class TestMockRunGate:

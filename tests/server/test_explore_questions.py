@@ -15,7 +15,7 @@ from texlate.server.schemas.insight import InsightReading, InsightSection
     [
         (
             "增益可能主要来自更密的标签，未必来自选择器。",
-            "Drafter 的增益来自更密的标签，还是选择器？",
+            "Drafter的增益来自更密的标签，还是选择器？",
         ),
         (
             "比较式记忆若确有收益，可能更多来自记住试过什么，而非归因正确。",
@@ -23,11 +23,11 @@ from texlate.server.schemas.insight import InsightReading, InsightSection
         ),
         (
             "价值在“蒸馏成生成器”，RL 是否必要仍待验证。",
-            "RL 真的必要吗？",
+            "RL真的必要吗？",
         ),
         (
             "值得迁移的是这一思路，但收益有多少来自“挑得准”仍未知。",
-            "Drafter 的收益有多少来自“挑得准”？",
+            "Drafter的收益有多少来自“挑得准”？",
         ),
         ("“共训优势”还需检验。", "“共训优势”站得住吗？"),
         (
@@ -58,7 +58,7 @@ def test_question_says_how_to_tell_and_what_each_outcome_means() -> None:
         "若随机选点接近现方案，说明排序可以简化；若明显更差，挑选才有价值。"
     )
     (puzzle,) = puzzles(paper("a", "Drafter: Two", reading=reading(doubt)))
-    assert puzzle.doubt == "收益可能来自加深，而非挑得准。"
+    assert puzzle.doubt.plain == "收益可能来自加深，而非挑得准。"
     assert puzzle.test == "可固定权重，只换选点策略。"
     assert puzzle.outcomes == (
         ("随机选点接近现方案", "排序可以简化"),
@@ -74,12 +74,15 @@ def test_question_the_insight_asked_brings_the_doubt_about_the_same_numbers() ->
     )
     (puzzle,) = puzzles(paper("a", "Drafter", reading=read))
     assert puzzle.question == "表 5 的 87.4 与表 3 的 272.6 差在哪？"
-    assert puzzle.doubt.startswith("延迟对不上")
+    assert puzzle.doubt.plain.startswith("延迟对不上")
 
 
 def test_caveats_know_who_raised_them_and_keep_their_sources() -> None:
     text = "### 推断\n- **优势很薄**：只高 0.4。[1]\n\n### 作者承认\n- 只测了视频。[2]"
-    cites = [Cite(page=8, quote="+0.4"), Cite(page=22, quote="only video")]
+    cites = [
+        Cite(page=8, quote="+0.4", found=True),
+        Cite(page=22, quote="only video", found=True),
+    ]
     block = ProseBlock(type="prose", text=text, cites=cites)
     sections = [InsightSection(name="trust", blocks=[block])]
     read = InsightReading(status="done", sections=sections)
@@ -88,7 +91,7 @@ def test_caveats_know_who_raised_them_and_keep_their_sources() -> None:
         ("优势很薄：只高 0.4。", True),
         ("只测了视频。", False),
     ]
-    assert [each.cites[0].page for each in found] == [8, 22]
+    assert [each.note.cites[0].page for each in found] == [8, 22]
 
 
 def test_paper_without_an_insight_has_no_questions() -> None:

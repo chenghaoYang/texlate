@@ -9,6 +9,7 @@ import { hints } from "../library/hints";
 import { a, s as library } from "../library/strings";
 import { s as paper } from "../paper/strings";
 import * as reader from "../reader/cmd/hints";
+import { ty } from "../typography/strings";
 import { commandSets, type KeyHint } from "../ui/commands";
 import { keyGroups, type KeyGroup } from "./keyTable";
 import { sh } from "./strings";
@@ -22,6 +23,13 @@ export interface PageKeys {
 }
 
 const row = (label: string, ...keys: string[]): KeyHint => ({ label, keys });
+
+/** 读长文的地方都有，跟着「Aa」按钮 */
+const TEXT_SIZE = [
+    row(ty.bigger, "⌘+", "+"),
+    row(ty.smaller, "⌘-", "-"),
+    row(ty.usualSize, "⌘0", "0"),
+];
 
 export const PAGE_KEYS = {
     reader: {
@@ -59,12 +67,13 @@ export const PAGE_KEYS = {
             row(today.previous, "←"),
             row(today.next, "→"),
             row(today.back, "⎋"),
+            ...TEXT_SIZE,
         ],
         hints: [],
     },
     ask: {
         title: sh.ask,
-        commands: [row(ask.ask, "/"), row(ask.stop, "⌘.")],
+        commands: [row(ask.ask, "/"), row(ask.stop, "⌘."), ...TEXT_SIZE],
         hints: [],
     },
 } satisfies Record<string, PageKeys>;

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // 单篇精读：开始、写作途中、停下与没写成、旧版换新版、结论的排法、目录、追问。
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BarsBlock } from "../api/client";
+import type { BarsBlock, TaskSnapshot } from "../api/client";
 import { s as asking } from "../explore/ask/strings";
 import { columnOpen, setColumnOpen, setSpot, spot } from "../insight/column";
 import { draftOf } from "../insight/draft";
@@ -9,11 +10,16 @@ import Insight from "../insight/Insight";
 import InsightPanel from "../insight/InsightPanel";
 import { createReading } from "../insight/reading";
 import { s } from "../insight/strings";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
+import { canUndo, redo, undo } from "../stores/undo";
+import { tidySpaces } from "../text/typeset";
+import { snap } from "./fakes";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
     ID,
+    installAssistants,
     prose,
     reading,
     seconds,
@@ -83,7 +89,38 @@ describe("开始与写作途中", () => {
             action: "analyze",
             question: "",
         });
-        expect(words("[role=status]")).toEqual([s.readingPages(12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
+    });
+
+    it.each(["pending", "failed", "missing", "newer"] as const)(
+        "写不了时说明原因，不给写不成的按钮：%s",
+        async (source) => {
+            serveInsight({ source });
+            await open();
+            expect(document.body.textContent).toContain(
+                tidySpaces(s.unready[source].text),
+            );
+            expect(document.querySelectorAll("button, textarea")).toHaveLength(
+                0,
+            );
+        },
+    );
+
+    it("翻译一完成，眼前就换成可以开始", async () => {
+        const [status, setStatus] =
+            createSignal<TaskSnapshot["status"]>("translating");
+        vi.spyOn(taskStore, "task").mockImplementation((id) =>
+            snap(id, { status: status() }),
+        );
+        const server = serveInsight({ source: "pending" });
+        await open();
+        expect(button(s.start)).toBeUndefined();
+        server.state.source = "ready";
+        setStatus("done");
+        await pass();
+        expect(button(s.start)).toBeTruthy();
     });
 
     it("写好一段显示一段，已经在眼前的不重画，写完就不再去取", async () => {
@@ -131,10 +168,38 @@ describe("开始与写作途中", () => {
         });
     });
 
-    it("排队时说清前面还有几篇", async () => {
+    it("排队时说清前面还有几篇，等了多久不算进用时", async () => {
         serveInsight({ draft: writing({ status: "queued" }), ahead: 2 });
         await open();
+        await pass(20_000);
         expect(words("[role=status]")).toEqual([s.ahead(2)]);
+        expect(words(".insight-elapsed")).toEqual([]);
+        expect(words(".insight-aside")).toEqual([s.leave("")]);
+    });
+
+    it("按以往的用时说大概要等多久，超过了就说比平时久；没有记录时不猜", async () => {
+        const pace = { first: 40, whole: 65 };
+        const server = serveInsight({ pace });
+        await open();
+        expect(document.body.textContent).toContain(
+            tidySpaces(s.emptyText("Claude Code", pace)),
+        );
+        server.state.draft = writing();
+        button(s.start)!.click();
+        await pass();
+        expect(words(".insight-aside")).toEqual([s.leave(s.usual(pace))]);
+        await pass(61_000);
+        expect(words(".insight-aside")).toEqual([s.leave(s.late)]);
+        server.state.pace = null;
+        await pass(1000);
+        expect(words(".insight-aside")).toEqual([s.leave(s.gradual)]);
+    });
+
+    it("一口气写完的助手，不分开说第一段", () => {
+        expect(s.usual({ first: 38, whole: 65 })).toBe(
+            "通常约40秒后出现第一段，1分钟左右写完。",
+        );
+        expect(s.usual({ first: 118, whole: 120 })).toBe("通常2分钟左右写完。");
     });
 
     it("连不上服务时留着已有的内容，自己重新连上", async () => {
@@ -149,11 +214,42 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.offline]);
         expect(words(".insight-verdict")).toEqual(["先看这句"]);
         await pass(4000);
-        expect(words("[role=status]")).toEqual([s.readingPages(12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
+    });
+});
+
+describe("整页只有一段话可说时居中，不照文章排", () => {
+    const failed = { status: "error", error: "额度用完了" } as const;
+    it.each([
+        ["还没写过", {}, true],
+        ["没写成，什么都没留下", { draft: writing(failed) }, true],
+        ["没写成，但写好了一节", { draft: reading(failed) }, false],
+        ["正在写，第一段还没来", { draft: writing() }, false],
+        ["还没写过，但问过问题", { thread: [turn("代价多大？")] }, false],
+    ])("%s", async (_, given, centred) => {
+        serveInsight(given);
+        await open();
+        const page = document.querySelector(".insight-page")!;
+        expect(page.classList.contains("blank")).toBe(centred);
     });
 });
 
 describe("停下、没写成与重写", () => {
+    it("一开始就没读到时说明原因，点再试一次就能看", async () => {
+        const server = serveInsight({ reading: reading() });
+        server.load.mockRejectedValueOnce(new Error("连不上 TeXlate 服务"));
+        await open();
+        const why = document.querySelector("[role=alert]")!.textContent;
+        expect(why).toContain(tidySpaces(s.loadFailed));
+        expect(why).toContain(tidySpaces("连不上 TeXlate 服务"));
+        button(s.retry)!.click();
+        await pass();
+        expect(document.querySelector("[role=alert]")).toBeNull();
+        expect(document.querySelector(".insight-article")).not.toBeNull();
+    });
+
     it("停下后留着写好的，可以接着写", async () => {
         const server = serveInsight({ draft: reading({ status: "stopped" }) });
         await open();
@@ -169,6 +265,20 @@ describe("停下、没写成与重写", () => {
         expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
     });
 
+    it("写完的可以从文末重写", async () => {
+        const server = serveInsight({ reading: reading() });
+        await open();
+        button(s.rewrite)!.click();
+        await pass();
+        expect(server.send).toHaveBeenLastCalledWith(ID, {
+            action: "refresh",
+            question: "",
+        });
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
+    });
+
     it("什么都没写出来时说明原因，给一个再试的按钮", async () => {
         serveInsight({
             draft: reading({
@@ -178,12 +288,12 @@ describe("停下、没写成与重写", () => {
             }),
         });
         await open();
-        expect(document.body.textContent).toContain("没有登录 Claude Code");
+        expect(document.body.textContent).toContain("没有登录Claude Code");
         expect(button(s.retry)).toBeTruthy();
     });
 
-    it("重写没成功时仍显示原来那版，并说明原因", async () => {
-        serveInsight({
+    it("重写没成功时仍显示原来那版，并说明原因；不想再写可以收起", async () => {
+        const server = serveInsight({
             reading: reading(),
             draft: reading({
                 status: "error",
@@ -196,20 +306,144 @@ describe("停下、没写成与重写", () => {
         expect(words("[role=status]").join()).toContain(
             s.rewriteFailed("额度用完了"),
         );
+        button(s.dismiss)!.click();
+        await pass();
+        expect(server.send).toHaveBeenLastCalledWith(ID, {
+            action: "stop",
+            question: "",
+        });
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect(words("[role=status]")).toEqual([]);
     });
 
-    it("只读到摘要、有几页是扫描图、去掉了几处，都如实写明", async () => {
+    const told = (at: number, conclusion: string) =>
+        reading({
+            sections: [section("claim", prose(conclusion))],
+            started_at: at - 60,
+            finished_at: at,
+        });
+    const swapped = (to: { finished_at: number | null }) => [
+        ID,
+        { action: "restore", finished_at: to.finished_at },
+    ];
+
+    it("重写完说一声换了新的，能撤销，也能重做", async () => {
+        const [old, fresh] = [told(100, "旧的"), told(900, "新的")];
+        const server = serveInsight({ reading: old });
+        await open();
+        button(s.rewrite)!.click();
+        await pass();
+        expect(toast.toasts()).toEqual([]);
+        Object.assign(server.state, {
+            reading: fresh,
+            previous: old,
+            draft: null,
+        });
+        await pass(1000);
+        expect(toast.toasts().at(-1)?.text).toBe(s.replaced);
+        undo();
+        await pass();
+        expect(server.send.mock.lastCall).toEqual(swapped(old));
+        expect(words(".insight-verdict")).toEqual(["旧的"]);
+        redo();
+        await pass();
+        expect(server.send.mock.lastCall).toEqual(swapped(fresh));
+        expect(words(".insight-verdict")).toEqual(["新的"]);
+    });
+
+    it("重写停下了，旧的没有换掉，就不提", async () => {
+        const kept = told(100, "更早的");
+        serveInsight({ reading: reading(), previous: kept });
+        await open();
+        button(s.rewrite)!.click();
+        await pass(1000);
+        button(s.stop)!.click();
+        await pass();
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect([toast.toasts(), canUndo()]).toEqual([[], false]);
+    });
+
+    it("文末说明还留着哪一份，换过去以后还能换回来", async () => {
+        const [now, kept] = [told(900, "新的"), told(100, "旧的")];
+        const server = serveInsight({ reading: now, previous: kept });
+        await open();
+        expect(words("footer").join()).toContain("另一份是Claude");
+        for (const [to, shown] of [
+            [kept, "旧的"],
+            [now, "新的"],
+        ] as const) {
+            button(s.swap)!.click();
+            await pass();
+            expect(server.send.mock.lastCall).toEqual(swapped(to));
+            expect(words(".insight-verdict")).toEqual([shown]);
+        }
+        undo();
+        await pass();
+        expect(words(".insight-verdict")).toEqual(["旧的"]);
+    });
+
+    const broke = {
+        status: "error",
+        error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
+        agent: "codex",
+    } as const;
+    const draft = reading({ ...broke, sections: [] });
+    it.each([
+        ["没写出来的重新写", { draft }, "analyze", ""],
+        ["写到一半的接着写", { draft: reading(broke) }, "analyze", ""],
+        ["重写没成的再重写", { reading: reading(), draft }, "refresh", ""],
+        [
+            "重写到一半的接着写",
+            { reading: reading(), draft: reading(broke) },
+            "analyze",
+            "",
+        ],
+        [
+            "没答成的重问这一句",
+            { reading: reading(), thread: [turn("为什么？", broke)] },
+            "ask",
+            "为什么？",
+        ],
+    ])("额度用完时可以换个助手：%s", async (_, state, action, question) => {
+        const save = installAssistants();
+        const server = serveInsight(state);
+        await open();
+        button("换Antigravity写")!.click();
+        await pass();
+        expect(save).toHaveBeenCalledWith({ explore_agent: "agy" });
+        expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
+            action,
+            question,
+        });
+    });
+
+    it("只读到摘要、有几页是扫描图，都如实写明", async () => {
         serveInsight({
-            reading: reading({
-                abstract_only: true,
-                unread: [3, 4],
-                dropped: 2,
-            }),
+            reading: reading({ abstract_only: true, unread: [3, 4] }),
         });
         await open();
         const notes = words(".insight-aside").join();
-        for (const note of [s.abstractOnly, s.unread([3, 4]), s.dropped(2)])
+        for (const note of [s.abstractOnly, s.unread([3, 4])])
             expect(notes).toContain(note);
+    });
+
+    it("没通过核对的和格式不对的分开说，没有的那样不提", async () => {
+        serveInsight({
+            reading: reading({ dropped: 2, garbled: 1 }),
+            thread: [
+                turn("都有的", { dropped: 1, garbled: 3 }),
+                turn("只有一样的", { garbled: 1 }),
+                turn("都没有的"),
+            ],
+        });
+        await open();
+        const [, ...notes] = words("footer.insight-aside p");
+        expect(notes).toEqual([s.dropped(2), s.garbled(1)]);
+        expect(words(".insight-turn > .insight-aside")).toEqual([
+            s.dropped(1),
+            s.garbled(3),
+            s.garbled(1),
+        ]);
     });
 });
 
@@ -244,12 +478,29 @@ describe("早期的文字版", () => {
         await open();
         await pass(5000);
         expect(server.send).not.toHaveBeenCalled();
+        expect(button(s.rewrite)).toBeUndefined();
         button(s.renew)!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(ID, {
             action: "refresh",
             question: "",
         });
+    });
+
+    it("换回文字版以后新版还留着，再换成新版不必重写", async () => {
+        const server = serveInsight({
+            reading: { ...early(), finished_at: null },
+            previous: reading(),
+        });
+        await open();
+        button(s.renew)!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
+            action: "restore",
+            finished_at: 160,
+        });
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect(words("footer").join()).toContain(s.keptEarly);
     });
 });
 
@@ -343,6 +594,22 @@ describe("追问", () => {
         expect(server.send).not.toHaveBeenCalled();
     });
 
+    it("写过了头先不让发，说多了多少；删到刚好就能问", async () => {
+        const server = serveInsight({ reading: reading() });
+        await open();
+        type("问".repeat(2001));
+        press("Enter");
+        expect(server.send).not.toHaveBeenCalled();
+        expect(words(".ask-room")).toEqual([asking.room(-1)]);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        type("问".repeat(2000));
+        press("Enter");
+        expect(server.send).toHaveBeenCalledWith(ID, {
+            action: "ask",
+            question: "问".repeat(2000),
+        });
+    });
+
     it("没送出去时撤下问题，把字还回来；已经在写别的就不动", async () => {
         const server = serveInsight({ reading: reading() });
         server.send.mockRejectedValue(new Error("连不上"));
@@ -358,7 +625,7 @@ describe("追问", () => {
         expect(field().value).toBe("另一个问题");
     });
 
-    it("停下后留着写好的，再问一次是就地重答，不多出一轮", async () => {
+    it("停下后留着写好的，再问一次就地重答，写出新的才换掉", async () => {
         const server = serveInsight({ reading: reading() });
         await open();
         type("问题");
@@ -371,9 +638,16 @@ describe("追问", () => {
         button(s.stopAnswer)!.click();
         await pass();
         expect(words(".insight-turn .block")).toEqual(["先说这一句。"]);
+        const half = document.querySelector(".insight-turn .block");
         button(s.askAgain)!.click();
-        expect(words(".insight-turn h3")).toEqual(["问题"]);
-        expect(words(".insight-turn .block")).toEqual([]);
+        for (const wait of [0, 0, 1000]) {
+            expect(words(".insight-turn h3")).toEqual(["问题"]);
+            expect(document.querySelector(".insight-turn .block")).toBe(half);
+            await pass(wait);
+        }
+        server.state.thread[0].blocks = [prose("重新说。")];
+        await pass(1000);
+        expect(words(".insight-turn .block")).toEqual(["重新说。"]);
     });
 
     it("接着可以问的取自最近一次回答，问过的不再出现，点了就问", async () => {
@@ -409,6 +683,7 @@ describe("追问", () => {
     it("点图上的一项只填进提问框，写了话才连同它一起问；退格可以去掉它", async () => {
         const bars: BarsBlock = {
             type: "bars",
+            omitted: 0,
             title: "通过率",
             unit: "%",
             better: "higher",
@@ -467,7 +742,7 @@ describe("追问", () => {
 });
 
 describe("论文库的大面板", () => {
-    it("点出处去原文那一页，右栏跟着打开，停在那一处", async () => {
+    it("点出处先看原句，再从卡片去原文那一页，右栏跟着打开停在那一处", async () => {
         serveInsight({ reading: reading() });
         const onPage = vi.fn();
         mountToBody(() => (
@@ -481,6 +756,9 @@ describe("论文库的大面板", () => {
         await pass();
         expect(words(".insight-heading h1")).toEqual(["LiteFrame"]);
         document.querySelector<HTMLElement>(".bk-cite")!.click();
+        await pass(200);
+        expect(onPage).not.toHaveBeenCalled();
+        button(s.seeInPaper)!.click();
         expect(onPage).toHaveBeenCalledWith(8);
         expect(columnOpen()).toBe(true);
         expect(spot()?.target.page).toBe(8);

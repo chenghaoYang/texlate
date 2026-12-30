@@ -5,7 +5,6 @@ import { batch, createMemo, createSignal } from "solid-js";
 import { searchText, searchWords } from "../../library";
 import {
     byStanding,
-    KINDS,
     otherEnd,
     route,
     type Chart,
@@ -31,7 +30,7 @@ export const MOST_TIES = 12;
 // 从阅读器返回时，仍停在离开前的排列与区间
 const [lens, setLens] = createSignal<Lens>("meaning");
 const [span, setSpan] = createSignal<Span>();
-const [kinds, setKinds] = createSignal<ReadonlySet<Kind>>(new Set(KINDS));
+const [hidden, setHidden] = createSignal<ReadonlySet<Kind>>(new Set());
 
 export function createModel(chart: () => Chart) {
     const [choice, setChoice] = createSignal<Choice>();
@@ -45,6 +44,19 @@ export function createModel(chart: () => Chart) {
         return now?.kind === "papers" ? now.papers : [];
     });
 
+    const kindsHere = createMemo(
+        () => new Set(chart().papers.map(({ kind }) => kind)),
+    );
+    /** 正显示着哪几种；图重画后若剩下的几种全在筛掉之列，等于没有筛 */
+    const kinds = createMemo((): ReadonlySet<Kind> => {
+        const kept = [...kindsHere()].filter((kind) => !hidden().has(kind));
+        return kept.length ? new Set(kept) : kindsHere();
+    });
+    /** 没有按种类筛掉的论文，不管时间 */
+    const kept = createMemo(() =>
+        chart().papers.filter(({ kind }) => kinds().has(kind)),
+    );
+
     /** 首尾月份；没有一篇有年月时缺省 */
     const calendar = createMemo((): Span | undefined => {
         const months = chart().papers.flatMap(({ month }) => month ?? []);
@@ -54,7 +66,8 @@ export function createModel(chart: () => Chart) {
     });
 
     const inTime = (paper: Paper): boolean => {
-        const range = span();
+        // 图重画后一篇有日期的都没有时，没有时间条可改，等于没有筛
+        const range = calendar() && span();
         const now = clock();
         // 年份不详的论文只在没有按时间筛选时出现
         if (paper.month === undefined) return !range && now === undefined;
@@ -63,20 +76,15 @@ export function createModel(chart: () => Chart) {
             (now === undefined || paper.month <= now)
         );
     };
-    const present = createMemo(
-        () =>
-            new Set(
-                chart().papers.filter(
-                    (paper) => kinds().has(paper.kind) && inTime(paper),
-                ),
-            ),
-    );
+    const present = createMemo(() => new Set(kept().filter(inTime)));
 
     const index = createMemo(() =>
         chart().papers.map((paper) =>
             searchText(
                 [
                     paper.title,
+                    paper.short,
+                    paper.card.nick,
                     paper.card.title,
                     paper.card.arxiv_id,
                     ...paper.card.authors,
@@ -117,16 +125,22 @@ export function createModel(chart: () => Chart) {
         setChoice(papers.length ? { kind: "papers", papers } : undefined);
 
     return {
-        lens,
+        /** 没有日期就没有别的排法可选 */
+        lens: () => (calendar() ? lens() : "meaning"),
         setLens,
         span,
         setSpan,
         kinds,
+        kept,
         toggleKind(kind: Kind) {
-            const next = new Set(kinds());
-            if (!next.delete(kind)) next.add(kind);
+            // 从眼前显示着的算起，只把点的这一种反过来
+            const next = new Set(
+                [...kindsHere()].filter(
+                    (one) => kinds().has(one) === (one === kind),
+                ),
+            );
             // 全部关掉等于没有地图可看，改为恢复全部
-            setKinds(next.size ? next : new Set(KINDS));
+            setHidden(next.size < kindsHere().size ? next : new Set<Kind>());
         },
         choice,
         setChoice,
@@ -156,7 +170,7 @@ export function createModel(chart: () => Chart) {
             batch(() => {
                 setSpan(undefined);
                 setClock(undefined);
-                setKinds(new Set(KINDS));
+                setHidden(new Set<Kind>());
             }),
     };
 }

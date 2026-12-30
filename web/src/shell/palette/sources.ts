@@ -3,9 +3,10 @@
 // 写得一样，照着屏幕上看到的打也搜得到。
 
 import { unwrap } from "solid-js/store";
-import { api, errText, type AskList, type PaperCard } from "../../api/client";
+import type { AskList, PaperCard } from "../../api/client";
 import { canonArxivKey } from "../../arxivId";
 import type { IconName } from "../../components/Icon";
+import { follow } from "../../explore/interests/directions";
 import {
     byline,
     openPaper,
@@ -21,7 +22,7 @@ import {
     titleOf,
     type Entry,
 } from "../../library/entries";
-import { groupOf, paperOf, shelf } from "../../library/shelf";
+import { counts, groupOf, paperOf, shelf } from "../../library/shelf";
 import { navigate } from "../../router";
 import {
     SECTION_ICONS,
@@ -31,8 +32,6 @@ import {
 } from "../../settings/items";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
-import { did } from "../../stores/undo";
-import { toast } from "../../stores/toastStore";
 import { tidySpaces } from "../../text/typeset";
 import type { Command, CommandSet } from "../../ui/commands";
 import { liveKeys } from "../../ui/keys";
@@ -189,20 +188,15 @@ export const chapters = (list: Entry[], open?: string): Result[] => {
 };
 
 export const groups = (): Result[] =>
-    shelf.groups.map((group) => {
-        const count = Object.values(shelf.papers).filter(
-            (paper) => paper.group_id === group.id,
-        ).length;
-        return {
-            id: `group:${group.id}`,
-            kind: "group",
-            label: tidySpaces(group.name),
-            icon: "folder",
-            hue: group.hue,
-            side: pt.papers(count),
-            run: () => navigate({ page: "tasks", group: group.id }),
-        };
-    });
+    shelf.groups.map((group) => ({
+        id: `group:${group.id}`,
+        kind: "group",
+        label: tidySpaces(group.name),
+        icon: "folder",
+        hue: group.hue,
+        side: pt.papers(counts().get(group.id) ?? 0),
+        run: () => navigate({ page: "tasks", group: group.id }),
+    }));
 
 // ---------------------------------------------------------------- 其他
 
@@ -261,10 +255,11 @@ export function fromArxiv(hit: {
     if (!/^\d{4}\.\d{4,5}|^[a-z-]+\/\d{7}/.test(id) || !hit.title)
         return undefined;
     if (taskStore.taskByArxiv(id)) return undefined;
+    const title = hit.title.replace(/\s+/g, " ").trim();
     const paper: PaperCard = {
         key: `arxiv:${canonArxivKey(id)}`,
         arxiv_id: id,
-        title: hit.title.replace(/\s+/g, " ").trim(),
+        title,
         abstract: "",
         art: { motif: "field", hue: 255, seed: 0 },
         authors: [],
@@ -281,6 +276,9 @@ export function fromArxiv(hit: {
         summary: "",
         task_id: "",
         title_zh: "",
+        nick: "",
+        short: title,
+        short_zh: title,
         topics: [],
         views: null,
     };
@@ -293,31 +291,6 @@ export function fromArxiv(hit: {
         icon: "file",
         run: () => peekPaper(paper),
     };
-}
-
-async function follow(name: string): Promise<void> {
-    try {
-        const before = new Set(
-            (await api.profile()).themes.map((theme) => theme.id),
-        );
-        const { themes } = await api.editProfile({ action: "add", name });
-        const added = themes.find((theme) => !before.has(theme.id));
-        did({
-            label: pt.followed(name),
-            undo: async () => {
-                if (added)
-                    await api.editProfile({
-                        action: "remove",
-                        theme_id: added.id,
-                    });
-            },
-            redo: async () => {
-                await api.editProfile({ action: "add", name });
-            },
-        });
-    } catch (cause) {
-        toast.err(errText(cause));
-    }
 }
 
 /** 还没收进论文库的 arXiv 编号 */

@@ -7,13 +7,11 @@ import { createSignal, untrack } from "solid-js";
 import {
     AnnotationEditorType,
     getDocument,
-    GlobalWorkerOptions,
     normalizeUnicode,
     PDFDateString,
     type PDFDocumentLoadingTask,
     type PDFDocumentProxy,
 } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
     DownloadManager,
     EventBus,
@@ -22,18 +20,26 @@ import {
     PDFViewer,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 
+import "./abortAny";
+import { PDF_ASSETS } from "../../pdfAssets";
+import type { DocId } from "../logic/alignment";
+import { tameEditor } from "./editorManager";
+import { createMarkBar } from "./MarkBar";
+import {
+    keepHighlights,
+    type HighlightShelf,
+    type MarkedPage,
+} from "./pdfHighlights";
 import {
     applyPdfTheme,
     patchPdfDocument,
     patchPdfPage,
+    PdfCanvases,
     type PdfDocPatchLike,
     type PdfPageRenderLike,
     type PdfThemeTarget,
 } from "./pdfTheme";
 import type { PageSizeInfo } from "../logic/paneUtils";
-
-// 模块顶层一次性配置 workerSrc
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface PdfOutlineNode {
     title: string;
@@ -94,6 +100,7 @@ export interface PdfSession {
     attachments(): PdfAttachmentItem[];
     annotationEditorMode(): number;
     setAnnotationEditorMode(mode: number): void;
+    /** 这一份上标着高亮 */
     hasAnnot(): boolean;
     /** 每次主题重渲递增，供缩略图条等订阅重绘 */
     themeEpoch(): number;
@@ -147,6 +154,15 @@ export function createPdfSession(opts: {
     /** 静态缩放值或实时缩放 getter（pagesinit 时按当前保存/选中值恢复，避免回退 page-width） */
     scaleValue?: string | (() => string);
     onReady?(doc: PDFDocumentProxy): void;
+    /** 对照时，按键归不归这一份；不给就总归它 */
+    active?(): boolean;
+    /** 不给就只标在这个窗口里 */
+    highlights?: {
+        side: DocId;
+        version: string;
+        shelf: HighlightShelf;
+        onLost(count: number): void;
+    };
 }): PdfSession {
     const ac = new AbortController();
     const eventBus = new EventBus();
@@ -194,10 +210,7 @@ export function createPdfSession(opts: {
     let disposed = false;
     let loadingTask: PDFDocumentLoadingTask | null = null;
     let downloadInfoPromise: Promise<number | undefined> | null = null;
-    let annotStorageRef:
-        | { onAnnotationEditor: ((type: string | null) => void) | null }
-        | undefined;
-    let annotCb: ((type: string | null) => void) | null = null;
+    let leaveHighlights = () => {};
 
     const pageViews = (): PdfPageViewLike[] =>
         ((viewer as unknown as { _pages?: PdfPageViewLike[] })._pages ??
@@ -244,8 +257,37 @@ export function createPdfSession(opts: {
         if (typeof e?.mode === "number") setEditorMode(e.mode);
     };
 
+    // 跳到一处之后，PDF.js 会让目标页的文字层得到焦点，读屏软件好接着读。那一层比窗口还高，
+    // 浏览器为了露出它会把页面滚走，刚停好的位置就丢了，所以只给焦点，不让它滚。
+    const onPageRender = (e: {
+        source?: { textLayer?: { div?: HTMLElement } };
+    }) => {
+        const layer = e?.source?.textLayer?.div;
+        if (!layer) return;
+        layer.focus = (options) =>
+            HTMLElement.prototype.focus.call(layer, {
+                ...options,
+                preventScroll: true,
+            });
+    };
+
+    const onEditorManager = (e: { uiManager: { delete(): void } }) =>
+        tameEditor(e.uiManager, {
+            container: opts.container,
+            active: () => opts.active?.() ?? true,
+            bar: (mark) =>
+                createMarkBar({
+                    mark,
+                    container: opts.container,
+                    sheet: () => viewer.getPageView(mark.pageIndex),
+                    onDelete: () => e.uiManager.delete(),
+                }),
+        });
+
     eventBus.on("pagesinit", onPagesInit);
+    eventBus.on("pagerender", onPageRender);
     eventBus.on("pagechanging", onPageChanging);
+    eventBus.on("annotationeditoruimanager", onEditorManager);
     eventBus.on("annotationeditormodechanged", onEditorModeChanged);
 
     const onLoadError = (err: unknown) => {
@@ -255,10 +297,8 @@ export function createPdfSession(opts: {
 
     loadingTask = getDocument({
         url: opts.url,
-        cMapUrl: "/pdfjs/cmaps/",
-        cMapPacked: true,
-        standardFontDataUrl: "/pdfjs/standard_fonts/",
-        wasmUrl: "/pdfjs/wasm/",
+        ...PDF_ASSETS,
+        CanvasFactory: PdfCanvases,
     });
 
     void loadingTask.promise
@@ -270,25 +310,20 @@ export function createPdfSession(opts: {
             patchPdfDocument(pdfDocument as unknown as PdfDocPatchLike);
             setDocSig(pdfDocument);
             setNumPages(pdfDocument.numPages);
+            if (opts.highlights)
+                leaveHighlights = keepHighlights({
+                    ...opts.highlights,
+                    doc: pdfDocument,
+                    bus: eventBus,
+                    pages: () => pageViews() as MarkedPage[],
+                    onCount: (count) => setHasAnnot(count > 0),
+                });
             viewer.setDocument(pdfDocument);
             void viewer.pagesPromise?.catch(onLoadError);
             linkService.setDocument(pdfDocument, null);
             findController.setDocument(pdfDocument);
             for (const v of pageViews()) {
                 if (v?.pdfPage) patchPdfPage(v.pdfPage);
-            }
-
-            // 监听批注存储状态（保存带批注副本按钮开关）
-            const storage = pdfDocument.annotationStorage as unknown as
-                | {
-                      onAnnotationEditor:
-                          ((type: string | null) => void) | null;
-                  }
-                | undefined;
-            if (storage) {
-                annotStorageRef = storage;
-                annotCb = (type: string | null) => setHasAnnot(type !== null);
-                storage.onAnnotationEditor = annotCb;
             }
 
             // 后台拉取大纲/附件/元数据（不阻塞首屏就绪；filesize 延后至 ensureDownloadInfo 按需获取）
@@ -459,17 +494,13 @@ export function createPdfSession(opts: {
         dispose() {
             if (disposed) return;
             disposed = true;
+            leaveHighlights();
             ac.abort();
             eventBus.off("pagesinit", onPagesInit);
+            eventBus.off("pagerender", onPageRender);
             eventBus.off("pagechanging", onPageChanging);
+            eventBus.off("annotationeditoruimanager", onEditorManager);
             eventBus.off("annotationeditormodechanged", onEditorModeChanged);
-            if (
-                annotStorageRef &&
-                annotCb &&
-                annotStorageRef.onAnnotationEditor === annotCb
-            ) {
-                annotStorageRef.onAnnotationEditor = null;
-            }
             try {
                 viewer.setDocument(null as unknown as PDFDocumentProxy);
             } catch {

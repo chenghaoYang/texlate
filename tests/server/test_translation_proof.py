@@ -11,15 +11,17 @@ from conftest import force_status, mk_chunk_row, mk_task_row, store_call
 from reading_kit import mark, said, write_paper
 
 from texlate.pipeline.tex_base import parse_base
+from texlate.server.reading import limits
 from texlate.server.reading.inline import plain
 from texlate.server.reading.proof import read_proof
+from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi.testclient import TestClient
 
-#: 三百多个字符的一段话，四段左右凑满一页。
+#: 三百多个字符的一段话，五段左右凑满一页。
 PARAGRAPH = "Every sentence in this paragraph is here only to take up room. " * 5
 
 
@@ -94,6 +96,15 @@ def test_the_page_being_translated_comes_up_by_itself(tmp_path: Path) -> None:
     assert _read(tmp_path, _rows(tmp_path), page=99)["page"] == count - 1
 
 
+def test_passages_settled_ahead_of_time_do_not_turn_the_page(tmp_path: Path) -> None:
+    """附录里的代码不用译，一开始就算完成；这时该看的还是第一页。"""
+    write_paper(tmp_path, "\n\n".join([PARAGRAPH] * 14))
+    rows = _rows(tmp_path)
+    rows[-1] |= {"status": "ok", "translation": rows[-1]["src_text"]}
+    assert _read(tmp_path, rows)["pages"][-1] > 0
+    assert _read(tmp_path, rows)["page"] == 0
+
+
 def test_pages_stay_the_same_while_the_translation_arrives(tmp_path: Path) -> None:
     write_paper(tmp_path, "\n\n".join([PARAGRAPH, "A short one is here too."] * 8))
 
@@ -119,6 +130,16 @@ def test_a_heading_moves_to_the_page_its_text_is_on(tmp_path: Path) -> None:
     assert following["sections"] == [{"page": 1, "title": "Next"}]
 
 
+def test_a_part_opening_the_appendix_does_not_hide_the_sections(tmp_path: Path) -> None:
+    write_paper(
+        tmp_path,
+        f"\\section{{Setup}}\\subsection{{Data}}\n{PARAGRAPH}\n"
+        f"\\appendix\\part{{Appendix}}\\section{{Proofs}}\n{PARAGRAPH}",
+    )
+    sections = _read(tmp_path, _rows(tmp_path))["sections"]
+    assert [each["title"] for each in sections] == ["Setup", "Appendix", "Proofs"]
+
+
 def test_formulas_without_a_source_leave_a_mark(tmp_path: Path) -> None:
     row = mk_chunk_row(
         0,
@@ -132,6 +153,16 @@ def test_formulas_without_a_source_leave_a_mark(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------- 接口
+
+
+def test_a_paper_that_takes_too_long_to_read_still_has_a_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_paper(tmp_path, f"\\section{{Setup}}\n{PARAGRAPH}\n\n{PARAGRAPH}")
+    rows = _rows(tmp_path, done=2)
+    monkeypatch.setattr(limits, "SECONDS", 0)
+    shown = [said(part["text"])[:8] for part in _read(tmp_path, rows)["parts"]]
+    assert shown == ["译Setup", "译Every s", "EN Every"]
 
 
 @pytest.fixture
@@ -171,12 +202,14 @@ def test_translating_again_has_no_proof_until_it_is_accepted(
     assert client.get(f"/api/task/{running}/proof").json()["pages"] == []
 
 
-def test_an_arxiv_number_is_checked_before_it_is_looked_up(
+def test_papers_that_cannot_be_found_are_left_out(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    card = PaperCard(key="arxiv:2612.00001", arxiv_id="2612.00001", title="Draft")
+    client.app.state.explore_sources.cache.put("card", "2612.00001", card.model_dump())
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
-    refused = client.get("/api/arxiv/not-a-paper")
-    assert refused.status_code == HTTPStatus.BAD_REQUEST
-    assert refused.json()["code"] == "invalid_arxiv_id"
-    unknown = client.get("/api/arxiv/2612.00001v2")
-    assert unknown.status_code == HTTPStatus.NOT_FOUND
+    asked = {"ids": ["not-a-paper", "2612.00001v2", "2612.00002"]}
+    found = client.get("/api/arxiv", params=asked)
+    assert found.status_code == HTTPStatus.OK
+    assert [*found.json()["papers"]] == ["2612.00001v2"]
+    assert found.json()["papers"]["2612.00001v2"]["title"] == "Draft"

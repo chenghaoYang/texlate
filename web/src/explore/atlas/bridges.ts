@@ -32,8 +32,9 @@ const ASIDE = 0.2;
 const LAND = 9;
 /** 离岸这么远就算宽敞，不必再让 */
 const TIGHT = 0.05;
-/** 贴着岸走，和穿过别的航线 */
+/** 贴着岸走，走出画面，和穿过别的航线 */
 const SHORE = 1.2;
+const OUTSIDE = 5;
 const TAKEN = 25;
 
 const NEXT = [-1, 0, 1].flatMap((dy) =>
@@ -43,55 +44,17 @@ const NEXT = [-1, 0, 1].flatMap((dy) =>
 );
 
 interface Tide {
-    /** 与队列里的键同样精确，否则舍入会让同一格反复进队 */
     far: Float64Array;
     via: Int32Array;
 }
 
-/** 最小堆：先取离得最近的格子 */
-function createQueue() {
-    const cells: number[] = [];
-    const keys: number[] = [];
-    const swap = (a: number, b: number) => {
-        [cells[a], cells[b]] = [cells[b], cells[a]];
-        [keys[a], keys[b]] = [keys[b], keys[a]];
-    };
-    return {
-        get size() {
-            return cells.length;
-        },
-        push(cell: number, key: number) {
-            let i = cells.length;
-            cells.push(cell);
-            keys.push(key);
-            while (i && keys[(i - 1) >> 1] > keys[i]) {
-                swap(i, (i - 1) >> 1);
-                i = (i - 1) >> 1;
-            }
-        },
-        pop(): [cell: number, key: number] {
-            const top: [number, number] = [cells[0], keys[0]];
-            swap(0, cells.length - 1);
-            cells.pop();
-            keys.pop();
-            for (let i = 0; ;) {
-                let least = i;
-                for (const child of [i * 2 + 1, i * 2 + 2])
-                    if (child < keys.length && keys[child] < keys[least])
-                        least = child;
-                if (least === i) return top;
-                swap(i, least);
-                i = least;
-            }
-        },
-    };
-}
-
-export function bridgesOf(
+/** 每搭好一座停一下，见 survey.ts */
+export function* bridgesOf(
     { gaps, papers }: Chart,
-    { x, y }: Layout,
+    { x, y, box }: Layout,
     coast: Coast,
-): Bridge[] {
+): Generator<void, Bridge[]> {
+    if (!gaps.length) return [];
     const { cols, rows, step, left, top, isle } = coast;
     const cellAt = (px: number, py: number): number =>
         Math.floor((py - top) / step) * cols + Math.floor((px - left) / step);
@@ -152,39 +115,66 @@ export function bridgesOf(
     };
     for (const { index, r } of papers)
         keepOff(x[index], y[index], MARK + r * 0.003);
-    const toll = Float32Array.from(clear, (far) =>
-        far ? 1 + SHORE * Math.max(0, 1 - far / MARK) : LAND,
+    /** 离四边不到 margin，或者已经出了全图：差多远 */
+    const outside = ([px, py]: Point, margin: number): number =>
+        Math.max(
+            0,
+            box[0] + margin - px,
+            box[1] + margin - py,
+            px + margin - box[2],
+            py + margin - box[3],
+        );
+    const toll = Float32Array.from(clear, (far, cell) =>
+        !far
+            ? LAND
+            : 1 +
+              SHORE * Math.max(0, 1 - far / MARK) +
+              (outside(middleOf(cell), 0) && OUTSIDE),
     );
 
+    /** 最外一圈不走，往四周找时就不必逐格看有没有出界 */
+    const rim = Uint8Array.from(isle, (_, cell) => {
+        const i = cell % cols;
+        return +(
+            !i ||
+            i === cols - 1 ||
+            cell < cols ||
+            cell >= cols * (rows - 1)
+        );
+    });
+    const steps = NEXT.map(({ dx, dy }) => dy * cols + dx);
+    const lengths = NEXT.map(({ far }) => (far * step) / 2);
     /** 从一座岛的岸边出发，到每一格要走多远、从哪一格来 */
     const tideFrom = (index: number): Tide => {
         const far = new Float64Array(isle.length).fill(Infinity);
         const via = new Int32Array(isle.length).fill(-1);
-        const queue = createQueue();
-        const begin = (cell: number) => {
-            far[cell] = 0;
-            queue.push(cell, 0);
-        };
+        const done = rim.slice();
+        // 按远近分档，一档一格宽。走一步至少一格远，所以轮到一档时，里面的都已经最近了
+        const line: number[][] = [[]];
         isle.forEach((owner, cell) => {
-            if (owner === index) begin(cell);
+            if (owner === index) line[0].push(cell);
         });
         // 被邻岛盖住、没有露出水面的，从论文所在的地方出发
-        if (!queue.size)
+        if (!line[0].length)
             for (const paper of papers)
                 if (paper.isle === index)
-                    begin(cellAt(x[paper.index], y[paper.index]));
-        while (queue.size) {
-            const [cell, key] = queue.pop();
-            if (key > far[cell]) continue;
-            around(cell, (next, length) => {
-                const total =
-                    key + (length * step * (toll[cell] + toll[next])) / 2;
-                if (total >= far[next]) return;
-                far[next] = total;
-                via[next] = cell;
-                queue.push(next, total);
-            });
-        }
+                    line[0].push(cellAt(x[paper.index], y[paper.index]));
+        for (const cell of line[0]) far[cell] = 0;
+        for (let turn = 0; turn < line.length; turn++)
+            for (const cell of line[turn] ?? []) {
+                // 先后排进几档的，头一次就是最近的那次
+                if (done[cell]) continue;
+                done[cell] = 1;
+                for (let i = 0; i < steps.length; i++) {
+                    const next = cell + steps[i];
+                    const total =
+                        far[cell] + lengths[i] * (toll[cell] + toll[next]);
+                    if (done[next] || total >= far[next]) continue;
+                    far[next] = total;
+                    via[next] = cell;
+                    (line[Math.floor(total / step)] ??= []).push(next);
+                }
+            }
         return { far, via };
     };
     /** 沿来路走回岸边 */
@@ -208,7 +198,9 @@ export function bridgesOf(
     };
     // 远的先定；近的两座岛共用一长段海岸，哪里都能搭，让得开
     const order = [...gaps].sort((a, b) => span(b) - span(a));
-    return order.map((gap): Bridge => {
+    const bridges: Bridge[] = [];
+    for (const gap of order) {
+        yield;
         const [a, b] = gap.isles.map(({ index }) => tideFrom(index));
         let best = 0;
         let least = Infinity;
@@ -224,7 +216,7 @@ export function bridgesOf(
                 0.5 * Math.abs(one - two) +
                 5 * Math.max(0, MARK - clear[cell]) +
                 2 * Math.max(0, OPEN - clear[cell]) +
-                12 * near[cell] +
+                12 * (near[cell] + outside([px, py], MARK)) +
                 marks.reduce(
                     (sum, [mx, my]) =>
                         sum + Math.max(0, ASIDE - Math.hypot(px - mx, py - my)),
@@ -251,7 +243,7 @@ export function bridgesOf(
         const way = moor(path, coast, gap.isles[0].index, gap.isles[1].index);
         const legTo = ([ex, ey]: Point) =>
             Math.hypot(ex - middle[0], ey - middle[1]);
-        return {
+        bridges.push({
             gap,
             middle,
             leg: Math.max(legTo(way[0]), legTo(way.at(-1)!), 1e-3),
@@ -259,18 +251,25 @@ export function bridgesOf(
                 (Math.atan2(here[0] - across[0], across[1] - here[1]) * 180) /
                 Math.PI,
             path: way,
-        };
-    });
+        });
+    }
+    return bridges;
 }
 
-/** 理顺沿格子走的折线。像一根皮筋：两头不动，中间绷直，离岸太近的地方被推开 */
+/** 理顺沿格子走的折线要来回多少遍 */
+const TURNS = 80;
+
+/**
+ * 理顺沿格子走的折线。像一根皮筋：两头不动，中间绷直，离岸太近的地方被推开。两岸挨得近时
+ * 会被来回推，所以越往后推得越轻，最后只剩绷直。
+ */
 function relax(
     path: Point[],
     shoreAt: (x: number, y: number) => number,
     step: number,
 ): Point[] {
     let line = path;
-    for (let turn = 0; turn < 60; turn++)
+    for (let turn = 0; turn < TURNS; turn++)
         line = line.map((at, i): Point => {
             if (!i || i === line.length - 1) return at;
             const [x, y] = at;
@@ -279,7 +278,9 @@ function relax(
             const near = Math.max(0, 1 - shoreAt(x, y) / TIGHT);
             const east = shoreAt(x + step, y) - shoreAt(x - step, y);
             const south = shoreAt(x, y + step) - shoreAt(x, y - step);
-            const push = (near * step * 0.4) / (Math.hypot(east, south) || 1);
+            const push =
+                (near * step * 0.4 * (1 - turn / TURNS)) /
+                (Math.hypot(east, south) || 1);
             return [
                 (x * 2 + ax + bx) / 4 + east * push,
                 (y * 2 + ay + by) / 4 + south * push,

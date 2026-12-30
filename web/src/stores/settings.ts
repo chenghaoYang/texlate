@@ -1,7 +1,7 @@
 // 服务端任务策略、渠道配置以及本地阅读操作偏好。界面与纸色由 theme/preferences 管理。
 
 import { createSignal } from "solid-js";
-import { fetchHealthShared } from "../home/health";
+import { askHealth } from "./health";
 import {
     api,
     ApiError,
@@ -26,6 +26,8 @@ const [agents, setAgents] = createSignal<AgentName[]>();
 // ---- 模型服务（渠道）。连的是远程服务时读不到，channelsOff 为真，设置页不显示这一块 ----
 const [channels, setChannels] = createSignal<ChannelsView | null>(null);
 const [channelsOff, setChannelsOff] = createSignal(false);
+/** 上次在这里改动渠道的时刻（秒）；这次打开之后没有改过时是 0 */
+const [channelsEditedAt, setChannelsEditedAt] = createSignal(0);
 /** 各家服务商的样板，读到一次就一直用 */
 const [channelPresets, setChannelPresets] = createSignal<ChannelPreset[]>([]);
 
@@ -36,6 +38,13 @@ function adopt(view: ChannelsView, turn = ++asked): void {
     if (turn < shown) return;
     shown = turn;
     setChannels(view);
+}
+
+/** 写入的答复就是新的清单，同时记下是什么时候改的 */
+function edited(view: ChannelsView): ChannelsView {
+    adopt(view);
+    setChannelsEditedAt(Date.now() / 1000);
+    return view;
 }
 
 // ---- 划词浮条（sel-system FloatBar 总开关，默认开）----
@@ -84,6 +93,7 @@ export const settingsStore = {
     sentAlign,
     channels,
     channelsOff,
+    channelsEditedAt,
     channelPresets,
 
     setFloatbar(on: boolean) {
@@ -108,7 +118,7 @@ export const settingsStore = {
         // 先经 /api/health 判别 local vs server 形态：server 形态跳过 /api/channels（避免无谓 403），
         // 且标志 serverMode 供 Settings 页只读禁用后端持久化字段。
         try {
-            const h = await fetchHealthShared();
+            const h = await askHealth();
             const isServer = h !== null && !isLocalHealth(h);
             setServerMode(isServer);
             setAgents(isLocalHealth(h) ? h.agents : undefined);
@@ -161,15 +171,21 @@ export const settingsStore = {
     },
 
     /**
-     * 凭证门判据（cite-translate/Home 软提示共用）——`false` 才闸：
-     * channels 未加载或 403（server 形态）→ undefined 放行，交给
-     * 401/needs_auth 回执面；active_id 空 = 无可路由渠道 → false。
+     * 有没有填好密钥的模型服务，由服务判断。还没问到、或多人部署时不替人保存密钥的，
+     * 是 undefined；只有明确的 false 才拦，其余交给提交时的答复。
      */
     hasCredential(): boolean | undefined {
-        if (channelsOff()) return undefined;
-        const v = channels();
-        if (!v) return undefined;
-        return v.active_id !== "";
+        const view = channelsOff() ? undefined : channels();
+        return view ? view.service !== "missing" : undefined;
+    },
+
+    /** 渠道或模型刚出过错、正在歇着；密钥是好的，过几分钟就能用 */
+    resting: (): boolean => channels()?.service === "resting",
+
+    /** 页面打开时调用。问过就不再问；上次说译不了时除外，可能刚填好密钥，或已经歇够了 */
+    async ensure() {
+        const service = channels()?.service;
+        if (!loaded() || (service && service !== "ready")) await this.refresh();
     },
 
     /** 重新读一遍清单。没有权限说明连的是远程服务，其他失败抛出原因 */
@@ -191,16 +207,12 @@ export const settingsStore = {
 
     /** 整张清单一起写；不给 route 就不改选着的模型 */
     async saveChannels(rows: ChannelWrite[], route?: ChannelRoute) {
-        const v = await api.putChannels(rows, route);
-        adopt(v);
-        return v;
+        return edited(await api.putChannels(rows, route));
     },
 
     /** 只改选着的模型，清单不动 */
     async setChannelRoute(route: ChannelRoute) {
-        const v = await api.setChannelRoute(route);
-        adopt(v);
-        return v;
+        return edited(await api.setChannelRoute(route));
     },
 
     /** 没有读到就留空，手工填写不受影响 */

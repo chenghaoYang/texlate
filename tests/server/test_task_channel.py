@@ -142,6 +142,28 @@ def test_local_agent_default_stays_pinned_after_route_change(
     assert runner.secrets[explicit].model == "claude"
 
 
+def test_paper_waiting_for_a_key_stays_with_the_agent_it_starts_with(
+    client: TestClient,
+) -> None:
+    runner = client.app.state.runner
+    runner.channels_store.save([], route={"channel_id": "auto", "model": ""})
+    tid = mk_api_task(client, ARXIV)
+    _configure(
+        client,
+        preset="local-agent",
+        base_url="http://127.0.0.1:19696/v1",
+        protocol="openai",
+        api_key="local",
+        models=[{"model": "codex"}],
+    )
+    runner.channels_store.update_route({"channel_id": "second", "model": "codex"})
+    assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+    runner.channels_store.update_route({"channel_id": "first", "model": "wire"})
+    restored = runner.pinned_secrets(get_row(client, tid))
+    assert restored is not None
+    assert (restored.channel_id, restored.model) == ("second", "codex")
+
+
 def test_upload_retry_and_retranslate(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

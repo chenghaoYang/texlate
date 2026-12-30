@@ -19,7 +19,7 @@ main.page.headed.lib {
     border-radius: 50%;
     background: var(--theme);
 }
-/* 细线：读到的比例，或译好的比例 */
+/* 细线：读到的比例 */
 .lib-thread {
     display: block;
     height: 2px;
@@ -32,49 +32,6 @@ main.page.headed.lib {
     height: 100%;
     border-radius: 1px;
     background: var(--accent);
-}
-
-/* ---------- 工具栏 ---------- */
-
-.lib-search {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 216px;
-    height: 36px;
-    padding: 0 7px 0 12px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-2);
-}
-.lib-search input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: none;
-    color: var(--ink);
-    font: 400 var(--text-body) var(--font-ui);
-}
-.lib-search input::placeholder {
-    color: var(--ink-3);
-}
-.lib-search:focus-within {
-    box-shadow:
-        var(--glass-edge),
-        0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent);
-}
-.lib-search button {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--fill-1);
-    color: var(--ink-2);
 }
 
 /* ---------- 分组建议 ---------- */
@@ -323,7 +280,7 @@ main.page.headed.lib {
 .lib-sort:hover {
     color: var(--ink);
 }
-:is(.lib-chip, .lib-sort, .lib-search button, .lib-offer-more):focus-visible {
+:is(.lib-chip, .lib-sort, .lib-offer-more):focus-visible {
     outline: var(--ring);
     outline-offset: 1px;
 }
@@ -371,28 +328,46 @@ main.page.headed.lib {
 
 /* ---------- 封面墙 ---------- */
 
-/* 列距不变，封面随列宽长大；--cover 是最窄的一档，--tile 是眼下的实际宽度 */
+/* 列距不变，封面随列宽长大；--cover 是最窄的一档，--tile 是眼下的实际宽度。每行至少
+   放得下封面、细线、两行题目加一行说明，画面外还没放内容的条目因此也占着实际大小 */
 .lib-list[data-layout="covers"] .lib-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover), 1fr));
+    grid-auto-rows: minmax(
+        calc(var(--tile, var(--cover)) * 22 / 17 + 80px),
+        auto
+    );
     gap: var(--gap-6);
 }
-/* 外扩一圈再缩回来，免得屏幕外不绘制的优化把投影和选中框裁掉。屏幕外的条目按实际
-   大小占位：封面、细线、两行题目加一行说明，往回滚动时才不会跳 */
+/* 题目短时下面空着的地方不算在条目里，从那里可以拖出选框 */
 .lib-cover {
-    margin: -14px;
-    padding: 14px;
-    content-visibility: auto;
-    contain-intrinsic-size: var(--cover)
-        calc(var(--tile, var(--cover)) * 22 / 17 + 80px);
-    /* 空隙不算在条目里，从那里可以拖出选框 */
     pointer-events: none;
+}
+/* 滚得比画得快时，先露出一张空白的纸 */
+.lib-cover:empty::before {
+    content: "";
+    display: block;
+    aspect-ratio: 17 / 22;
+    border-radius: 4px;
+    background: var(--fill-3);
 }
 .lib-cover > * {
     pointer-events: auto;
 }
 .lib-cover-art {
+    position: relative;
     display: block;
+}
+/* 有几个译本的，封面后面露出另一张纸的边 */
+.lib-cover-art[data-editions]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+    background: color-mix(in srgb, #fff 88%, var(--ink));
+    box-shadow: var(--lift-paper);
+    transform: rotate(2.4deg);
+    transform-origin: 20% 100%;
 }
 .lib-cover[aria-selected="true"] :is(.paper-face, .proof) {
     outline: 3px solid var(--pick);
@@ -435,6 +410,8 @@ main.page.headed.lib {
 }
 .lib-cover-note > svg {
     flex: none;
+}
+.lib-cover-note > .lib-wrong {
     color: var(--danger);
 }
 .lib-more,
@@ -564,6 +541,12 @@ main.page.headed.lib {
     font: 600 max(10px, 7cqi) / 1.3 var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
+.proof-step > small {
+    display: block;
+    color: #6b675f;
+    font: inherit;
+    font-weight: 400;
+}
 [data-theme="dark"] .proof {
     filter: brightness(0.88);
 }
@@ -583,15 +566,13 @@ main.page.headed.lib {
     position: relative;
     display: grid;
     grid-template-columns:
-        30px minmax(0, 1fr) minmax(0, 176px) 62px
-        104px 52px;
+        30px minmax(0, 1fr) minmax(0, 168px) 50px
+        46px 96px 52px;
     align-items: center;
     gap: var(--gap-4);
     min-height: 52px;
     padding: 6px 10px;
     border-radius: var(--radius-sm);
-    content-visibility: auto;
-    contain-intrinsic-size: auto 52px;
 }
 .lib-row > .paper-face {
     border-radius: 2px;
@@ -642,10 +623,15 @@ main.page.headed.lib {
     white-space: nowrap;
 }
 .lib-row-date,
+.lib-row-pages,
 .lib-row-state {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.lib-row-pages {
+    text-align: end;
 }
 .lib-row-state {
     display: grid;
@@ -661,8 +647,12 @@ main.page.headed.lib {
     display: flex;
     justify-content: end;
 }
-.lib-row > .lib-offer {
-    grid-column: span 2;
+/* 待确认页里每行带着建议，把状态那一列让给它 */
+.lib-row:has(> .lib-offer) {
+    grid-template-columns: 30px minmax(0, 1fr) minmax(0, 280px) 50px 46px 52px;
+}
+.lib-row > .lib-offer ~ .lib-row-state {
+    display: none;
 }
 .lib-row[aria-selected="true"] {
     background: var(--pick-row);
@@ -687,6 +677,7 @@ main.page.headed.lib {
         .lib-row-text > span,
         .lib-row-group,
         .lib-row-date,
+        .lib-row-pages,
         .lib-row-state,
         .lib-row-tools button,
         .lib-offer b
@@ -699,6 +690,7 @@ main.page.headed.lib {
         .lib-row-text > span,
         .lib-row-group,
         .lib-row-date,
+        .lib-row-pages,
         .lib-row-state,
         .lib-row-tools button,
         .lib-offer b
@@ -718,9 +710,10 @@ main.page.headed.lib {
 /* 窄的时候把宽度留给题目：分组只剩色点，悬停的按钮盖在状态上 */
 @container lib-rows (max-width: 860px) {
     .lib-row {
-        grid-template-columns: 30px minmax(0, 1fr) 8px 58px 84px;
+        grid-template-columns: 30px minmax(0, 1fr) 8px 50px 84px;
     }
-    .lib-row-group > span {
+    .lib-row-group > span,
+    .lib-row-pages {
         display: none;
     }
     .lib-row-tools {
@@ -734,10 +727,7 @@ main.page.headed.lib {
     .lib-row:has(> .lib-offer) {
         grid-template-columns: 30px minmax(0, 1fr) auto;
     }
-    .lib-row > .lib-offer {
-        grid-column: auto;
-    }
-    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-state, .lib-row-tools) {
+    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-tools) {
         display: none;
     }
 }
@@ -874,9 +864,6 @@ main.page.headed.lib {
 .lib-bar button:active:not(:disabled) {
     background: var(--fill-1);
 }
-.lib-bar button[aria-pressed="true"] {
-    color: var(--accent-text);
-}
 .lib-bar button:disabled {
     color: var(--ink-3);
 }
@@ -901,7 +888,6 @@ main.page.headed.lib {
 .lib-editions-pop > .ui-link {
     display: inline-block;
     margin-top: var(--gap-2);
-    text-decoration: none;
 }
 .lib-editions {
     margin: 0 -8px;
@@ -988,6 +974,9 @@ main.page.headed.lib {
 .lib-info-trouble svg {
     flex: none;
     color: var(--danger);
+}
+.lib-info-trouble.calm svg {
+    color: var(--ink-3);
 }
 .lib-info-trouble p {
     flex: 1;

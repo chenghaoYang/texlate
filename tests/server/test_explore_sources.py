@@ -80,6 +80,27 @@ async def test_lookup_answers_by_the_requested_key_and_skips_unknown_ones() -> N
     assert upstream.asked == []
 
 
+@pytest.mark.asyncio
+async def test_a_number_arxiv_does_not_have_is_not_asked_again() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    await sources.lookup(["arxiv:2612.00001", "arxiv:2612.99999"])
+    assert not sources.lacks("2612.99999")
+    upstream.asked.clear()
+    assert await sources.lookup(["arxiv:2612.99999"]) == {}
+    assert upstream.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_failed_does_not_count_as_asking() -> None:
+    sources = Upstream(alphaxiv=lambda _: httpx.Response(404)).sources()
+    assert await sources.lookup(["arxiv:2612.00001"]) == {}
+    assert sources.lacks("2612.00001")
+
+
 _DETAIL = {
     "paper": {
         "paper_version": {"id": "uuid", "title": "Reflexion", "abstract": "Agents"},
@@ -215,17 +236,49 @@ def test_board_entries_become_cards() -> None:
     assert (card.views, card.likes, card.stars) == (73, 11, None)
 
 
+def test_an_article_published_on_alphaxiv_only_has_its_own_kind_of_key() -> None:
+    card = card_of(
+        _record(
+            universal_paper_id="2612.looped-weights", image_url=None, title="Looped"
+        )
+    )
+    assert card is not None
+    assert (card.key, card.arxiv_id) == ("alphaxiv:2612.looped-weights", "")
+    # 首页缩略图按 arXiv 编号存，它没有
+    assert (card.published, card.image) == ("2026-12-28", "")
+
+
 @pytest.mark.parametrize(
-    "changes",
-    [
-        {"universal_paper_id": "2612.looped-weight-space-programming"},
-        {"universal_paper_id": None},
-        {"title": ""},
-        {"withdrawn": True},
-    ],
+    "changes", [{"universal_paper_id": None}, {"title": ""}, {"withdrawn": True}]
 )
-def test_entries_without_an_arxiv_paper_are_skipped(changes: dict[str, Any]) -> None:
+def test_nameless_and_withdrawn_entries_are_skipped(changes: dict[str, Any]) -> None:
     assert card_of(_record(**changes)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "odd", [_record(authors=3), _record(title="Odd", topics=True), "words", None]
+)
+async def test_one_odd_entry_does_not_cost_the_whole_board(odd: object) -> None:
+    rows = [odd, _record(universal_paper_id="2612.00001"), odd]
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
+    found = await upstream.sources().trending("Hot", "7 Days")
+    assert [card.arxiv_id for card in found] == ["2612.00001"]
+
+
+@pytest.mark.asyncio
+async def test_odd_bibliography_counts_as_an_empty_one() -> None:
+    body = {"status": "ok", "entries": 3}
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json=body))
+    assert await upstream.sources().alphaxiv.references("2612.00001") == []
+
+
+@pytest.mark.asyncio
+async def test_suggestions_draw_only_on_arxiv_papers() -> None:
+    rows = [_record(universal_paper_id="2612.looped-weights"), _record()]
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
+    found = await upstream.sources().trending("Hot", "7 Days")
+    assert [card.key for card in found] == ["arxiv:2612.44397"]
 
 
 def test_damaged_cache_file_is_rebuilt(tmp_path: Path) -> None:
@@ -251,13 +304,12 @@ async def test_about_a_paper_says_what_its_author_wrote_down() -> None:
         )
     )
     sources = upstream.sources()
-    paper = await sources.about("2612.00001")
-    assert paper is not None
+    paper = (await sources.about(["2612.00001"]))["2612.00001"]
     assert (paper.title, paper.version, paper.category, paper.pages) == (
         *("Draft Models", 1, "cs.CL", 15),
     )
     assert (paper.authors, paper.published) == (["Ada Lovelace"], "2026-12-28")
-    assert await sources.about("2612.00001") == paper
+    assert await sources.about(["2612.00001"]) == {"2612.00001": paper}
     assert len(upstream.asked) == 1
 
 
@@ -271,22 +323,54 @@ async def test_about_does_not_guess_the_number_of_pages(comment: str) -> None:
     upstream = Upstream(
         arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28"), extra=extra)
     )
-    paper = await upstream.sources().about("2612.00001")
-    assert paper is not None
-    assert paper.pages is None
+    found = await upstream.sources().about(["2612.00001"])
+    assert found["2612.00001"].pages is None
+
+
+@pytest.mark.asyncio
+async def test_several_papers_are_asked_about_in_one_request() -> None:
+    """arXiv 每三秒才答一次，六篇分开问，最后一篇要等十五秒。"""
+    ids = [f"2612.0000{n}" for n in range(1, 7)]
+    upstream = Upstream(
+        arxiv=lambda _: atom(*((aid, f"Paper {aid}", "2026-12-28") for aid in ids))
+    )
+    sources = upstream.sources()
+    found = await sources.about([*ids, "2612.00001", "not-a-paper"])
+    assert {name: paper.title for name, paper in found.items()} == {
+        aid: f"Paper {aid}" for aid in ids
+    }
+    assert [asked.params["id_list"] for asked in upstream.asked] == [",".join(ids)]
 
 
 @pytest.mark.asyncio
 async def test_about_asks_for_the_version_that_was_named() -> None:
+    # 只答了 v1：另一个写法问的是别的版本，不能拿 v1 的记录充数，但题目是对的
     upstream = Upstream(arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28")))
-    assert await upstream.sources().about("2612.00001", 3)
-    assert upstream.asked[0].params["id_list"] == "2612.00001v3"
+    sources = upstream.sources()
+    found = await sources.about(["2612.00001v1", "arXiv:2612.00001v3"])
+    assert upstream.asked[0].params["id_list"] == "2612.00001v1,2612.00001v3"
+    assert {name: (p.title, p.version) for name, p in found.items()} == {
+        "2612.00001v1": ("Draft", 1),
+        "arXiv:2612.00001v3": ("Draft", 3),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_version_arxiv_does_not_have_does_not_rule_out_the_paper() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    asked = ["2612.00001", "2612.00002v9", "2612.99999"]
+    assert await sources.about(asked) == await sources.about(["2612.00001"])
+    assert sources.lacks("2612.00002")
+    assert not sources.lacks("2612.99999")
 
 
 @pytest.mark.asyncio
 async def test_about_uses_what_is_known_when_arxiv_is_down() -> None:
     sources = Upstream(alphaxiv=_alphaxiv).sources()
-    paper = await sources.about("2303.11366")
-    assert paper is not None
+    paper = (await sources.about(["2303.11366"]))["2303.11366"]
     assert (paper.title, paper.abstract, paper.pages) == ("Reflexion", "Agents", None)
-    assert await Upstream().sources().about("2303.11366") is None
+    assert await Upstream().sources().about(["2303.11366"]) == {}

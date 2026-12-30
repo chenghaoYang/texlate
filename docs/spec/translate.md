@@ -96,6 +96,8 @@ latex.api.scan_tex_tree (chunks[])
 3. 学科类目表（`xlat/terms/index.yaml` 映射到对应 CSV，种子来源 LaTeXTrans[^latextrans]）
 4. 内建默认表（`xlat/terms/default.csv`）
 
+在界面里保存时，用户术语表写成 `英文: 译法` 平表。原来手写的注释和附加字段平表留不住，会先原样另存为同目录的 `glossary.yaml.bak`。
+
 启动时按文档全文过滤仅保留本文命中的词条，并按固定顺序序列化至 system prompt 末尾以最大化前缀缓存命中。新请求不在词表内附加全篇占位符。
 
 `xlat/autogloss.py` 支持在翻译前抽取论文专有术语（服务端任务通过 `options.auto_glossary` 默认启用；本地 mock/评测链路受 `TEXLATE_AUTO_GLOSSARY` 控制）。

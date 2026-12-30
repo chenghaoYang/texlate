@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import tempfile
 import time
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "_TAR_HEADER_LEN",
+    "UnreadableError",
     "_tar_disguised",
     "_tar_header_ok",
     "atomic_json",
@@ -30,11 +32,13 @@ __all__ = [
     "cache_root",
     "copytree_asset_links",
     "data_root",
+    "read_saved",
     "safe_extract",
     "safe_is_dir",
     "safe_is_file",
     "safe_rel",
     "safe_resolve",
+    "set_aside",
     "set_data_dir",
     "sha256_file",
 ]
@@ -246,6 +250,37 @@ def atomic_json(path: Path, obj: object, *, compact: bool = False) -> None:
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
         raise
+
+
+# ---------------------------------------------------------------- 用户存下的文件
+
+
+class UnreadableError(OSError):
+    """文件在，但一时读不出来，例如打开的文件太多；文本可直接展示。"""
+
+    def __init__(self, what: str) -> None:
+        """记下这份文件给用户看的名字，拼成提示。"""
+        super().__init__(f"{what}一时读不出来，请再试一次")
+
+
+def read_saved(path: Path, what: str) -> bytes | None:
+    """读一份用户存下的文件，没有时返回 ``None``。
+
+    一时读不出来抛 ``UnreadableError``，不能当成没有：调用方接着会写一份新的，把原来的盖掉。
+    """
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise UnreadableError(what) from e
+
+
+def set_aside(path: Path) -> Path:
+    """把内容坏了的文件改名为 ``*-invalid-<随机>`` 留在旁边，返回新的路径。"""
+    kept = path.with_name(f"{path.stem}-invalid-{secrets.token_hex(4)}{path.suffix}")
+    path.rename(kept)
+    return kept
 
 
 # ---------------------------------------------------------------- 归档安全原语

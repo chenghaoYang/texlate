@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
 from typing import TYPE_CHECKING
 
 import pytest
+from reading_kit import drawn, one_page_pdf
 
 from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import crop, render
@@ -120,6 +122,20 @@ def test_tables_are_found_below_their_caption(
     assert found == (12, 242, 588, 298)
 
 
+@pytest.mark.parametrize("name", ["Table 2", "TABLE II"])
+def test_a_figure_stops_at_the_caption_of_its_neighbour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    other = r"\begin{table}\caption{Scores of all models}\end{table}"
+    lines = [
+        *_column(80, FULL, range(10)),
+        _line(230, (200, 400), f"{name}. Scores of all models"),
+        _line(400, FULL, f"Figure 1: {TITLE}"),
+    ]
+    paper = _paper(tmp_path, other + _figure(DRAWN))
+    assert _crop(monkeypatch, paper, lines, "figure") == (12, 242, 588, 398)
+
+
 def test_captions_that_are_not_in_the_pdf_give_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,3 +191,42 @@ def test_drawn_figures_are_listed_as_one_picture_from_the_pdf(tmp_path: Path) ->
     assert (entry.id, panel.graphic.path) == ("1", pdf)
     assert (panel.box.shown_width, panel.box.shown_height) == (206, 206)
     assert build_catalog(paper, None) == []
+
+
+@pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="需要 poppler")
+@pytest.mark.parametrize(
+    ("page", "place"),
+    [
+        pytest.param("/MediaBox[0 0 600 800]", "1 0 0 1 0 0", id="plain"),
+        pytest.param(
+            "/MediaBox[0 0 700 950]/CropBox[40 100 640 900]",
+            "1 0 0 1 40 100",
+            id="with a crop box",
+        ),
+        pytest.param("/MediaBox[0 0 800 600]/Rotate 90", "0 1 -1 0 800 0", id="turned"),
+        pytest.param(
+            "/MediaBox[0 0 950 700]/CropBox[100 40 900 640]/Rotate 90",
+            "0 1 -1 0 900 40",
+            id="turned with a crop box",
+        ),
+    ],
+)
+def test_drawings_are_cut_exactly_from_any_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: str, place: str
+) -> None:
+    """四种页面显示出来都是同一张 600×800 的纸，``place`` 把内容摆正。"""
+    monkeypatch.setattr(render, "_apply_sandbox", lambda cmd, **_: (cmd, "off"))
+    lines = [
+        *_column(80, FULL, range(10)),
+        _line(430, FULL, f"Figure 1: {TITLE}"),
+        *_column(450, FULL, range(10, 14)),
+    ]
+    words = "".join(
+        f"BT /F 10 Tf {line.left} {802 - line.bottom} Td ({line.text}) Tj ET "
+        for line in lines
+    )
+    pdf = tmp_path / "en.pdf"
+    pdf.write_bytes(one_page_pdf(page, f"{place} cm 200 380 200 120 re f {words}"))
+    (entry,) = build_catalog(_paper(tmp_path, _figure(DRAWN)), pdf)
+    # 图是 200×120，四周各留 3 点
+    assert drawn(entry.panels[0], tmp_path) == ((206, 126), (3, 3, 203, 123))

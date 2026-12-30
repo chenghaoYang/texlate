@@ -16,6 +16,7 @@ SectionName = Literal[
 SECTIONS: Final[tuple[SectionName, ...]] = get_args(SectionName)
 
 InsightStatus = Literal["queued", "running", "done", "stopped", "error"]
+InsightSource = Literal["ready", "pending", "failed", "missing", "newer"]
 
 
 class _Out(BaseModel):
@@ -37,8 +38,12 @@ class InsightReading(_Out):
     ``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：
     ``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，
     此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。
-    ``thought`` 是动笔前已经想了多少词元，由助手估计。
-    ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。
+    ``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。
+    ``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，
+    停下后接着写的没有。
+    ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到
+    出处的不算，那些留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的
+    处数，与依据无关。
     ``legacy`` 表示由早期的纯文字精读转换而来。
     """
 
@@ -52,46 +57,82 @@ class InsightReading(_Out):
     unread: list[int] = Field(default_factory=list)
     abstract_only: bool = False
     dropped: int = 0
+    garbled: int = 0
     error: str = ""
     agent: str = ""
     model: str = ""
     started_at: float = 0
+    first_at: float | None = None
     finished_at: float | None = None
     legacy: bool = False
 
 
+class InsightPace(_Out):
+    """所选助手在这台电脑上写一篇通常要几秒，取最近几篇的中位数。
+
+    ``first`` 到出现第一块为止，``whole`` 到全部写完。
+    """
+
+    first: float
+    whole: float
+
+
+class InsightKept(_Out):
+    """重写时换下来、还留着的那一份：谁写的、什么时候写成的。早期的文字版没有记时间。"""
+
+    agent: str
+    finished_at: float | None
+    legacy: bool
+
+
 class InsightState(_Out):
-    """一篇论文当前修订的精读，供前端轮询。
+    """一篇论文当前原文的精读，供前端轮询；译文重译过不影响它。
 
     ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
-    取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
+    取代前者，换下来的那份见 ``previous``，可以换回去。``ahead`` 是排队时前面还有几篇。
+    ``papers`` 含当前论文与正文提到的论文。
+    ``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。
+    ``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译
+    没成；``missing`` 是这一类来源本来就没有；``newer`` 是存档由更新版本的程序写成，
+    这里读不懂，也不会改动。不是 ``ready`` 时不能写，也不能追问。
     """
 
     reading: InsightReading | None
+    previous: InsightKept | None
     draft: InsightReading | None
     thread: list[AskTurn]
     papers: dict[str, PaperCard]
+    source: InsightSource
     ahead: int = 0
+    pace: InsightPace | None = None
 
 
 class InsightRequest(BaseModel):
     """对一篇论文的操作。
 
-    ``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，
-    写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
-    分别停止精读和回答，已收到的内容保留。
+    ``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头
+    重写，写完前保留旧的。``restore`` 换成 ``finished_at`` 那时写成的一份，换下来的照样
+    留着，可以再换回来；已经是它时不变。``ask`` 追问，不要求先有精读。``stop`` 与
+    ``stop_answer`` 分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，
+    都退回旧的。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    action: Literal["analyze", "refresh", "ask", "stop", "stop_answer"]
+    action: Literal["analyze", "refresh", "restore", "ask", "stop", "stop_answer"]
     question: str = Field("", max_length=2000)
+    finished_at: float | None = None
 
 
 class InsightBrief(_Out):
-    """精读列表中的一行；``written`` 是这一次已写好的小节数。"""
+    """精读列表中的一行；``written`` 是这一次已写好的小节数。
+
+    ``agent``、``error`` 与 ``finished_at`` 说的是最近一次，哪怕是没写成的重写，这时
+    其余各项仍是写完的那一份。
+    """
 
     status: InsightStatus
+    agent: str
     written: int
     takeaway: str
     error: str
@@ -101,9 +142,11 @@ class InsightBrief(_Out):
 
 
 class InsightIndex(_Out):
-    """全部有精读或正在精读的论文，键为任务 ID。"""
+    """全部有精读或正在精读的论文，键为任务 ID；``abreast`` 是最多同时写几篇。"""
 
     papers: dict[str, InsightBrief]
+    pace: InsightPace | None
+    abreast: int
 
 
 class InsightBatchRequest(BaseModel):
@@ -120,9 +163,12 @@ __all__ = [
     "InsightBatchRequest",
     "InsightBrief",
     "InsightIndex",
+    "InsightKept",
+    "InsightPace",
     "InsightReading",
     "InsightRequest",
     "InsightSection",
+    "InsightSource",
     "InsightState",
     "InsightStatus",
     "SectionName",

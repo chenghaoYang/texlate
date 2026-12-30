@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, Field
 
-from texlate.server.explore.excerpt import short_title
+from texlate.server.explore.excerpt import mention
 from texlate.server.explore.gaps import MOST_GAPS, gaps
 from texlate.server.explore.islands import Island, islands_of
 from texlate.server.explore.layout import Layout, adapt, arrange
@@ -39,12 +39,11 @@ if TYPE_CHECKING:
     from texlate.server.explore.relations import Sentences
 
 #: 画法有实质改动时加一，旧图因此会重画
-_RULES: Final = 1
+_RULES: Final = 2
 _KEYWORDS: Final = 8
 #: 库内论文的关键词比文献的更能说明一座岛
 _ASIDE: Final = 0.5
 _NAMED: Final = 3
-_TITLE: Final = 20
 #: 岛上的论文换掉一半以上，为它写的名字和概述就不再可信
 _SAME: Final = 0.5
 
@@ -227,7 +226,7 @@ def _summary(sky: Sky, island: Island, keywords: Sequence[str]) -> str:
     )
     top = min(shared, key=lambda key: (-shared[key], key), default="")
     count = shared[top]
-    named = short_title(sky.stars[top].card, corpus.lang, _TITLE) if top else ""
+    named = mention(sky.stars[top].card, corpus.lang) if top else ""
     words = _SUMMARY[corpus.lang]
     parts = [words["count"].format(n=len(members))]
     if keywords:
@@ -240,10 +239,10 @@ def _summary(sky: Sky, island: Island, keywords: Sequence[str]) -> str:
 
 _SUMMARY: Final[dict[str, Mapping[str, str]]] = {
     "zh": {
-        "count": "{n} 篇论文",
+        "count": "{n}篇论文",
         "about": "多谈{}",
-        "all": "都引用了《{title}》",
-        "some": "其中 {n} 篇都引用了《{title}》",
+        "all": "都引用了{title}",
+        "some": "其中{n}篇都引用了{title}",
         "joint": "、",
         "stop": "，",
         "end": "。",
@@ -251,8 +250,8 @@ _SUMMARY: Final[dict[str, Mapping[str, str]]] = {
     "en": {
         "count": "{n} papers",
         "about": "mostly on {}",
-        "all": "all of them cite “{title}”",
-        "some": "{n} of them cite “{title}”",
+        "all": "all of them cite {title}",
+        "some": "{n} of them cite {title}",
         "joint": ", ",
         "stop": "; ",
         "end": ".",

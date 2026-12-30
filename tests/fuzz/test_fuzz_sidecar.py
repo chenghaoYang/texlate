@@ -626,6 +626,7 @@ class TestEnvHelpers:
         """``CHANNEL_PRESETS`` 目录形状钉板——id/name/protocol/base_url/key_env 齐全。"""
         assert [p["id"] for p in CHANNEL_PRESETS] == [
             "gateway",
+            "local-agent",
             "deepseek",
             "openai",
             "anthropic",
@@ -636,7 +637,8 @@ class TestEnvHelpers:
         for p in CHANNEL_PRESETS:
             assert p["name"]
             assert p["protocol"] in {"openai", "anthropic", "auto"}, p["id"]
-            assert p["key_env"]
+            # 本机助手用自己的登录，不需要 key
+            assert bool(p["key_env"]) == (p["id"] != "local-agent")
             assert isinstance(p["models"], list)
 
 

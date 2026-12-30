@@ -2,21 +2,23 @@
 // 不会把阅读器本身带进去。
 
 import type { KeyHint } from "../../ui/commands";
+import { s } from "../chrome/strings";
 import { rc } from "./strings";
 
-/** 命令表里的那些，见 pageCommands.ts。视图的次序与那里一致 */
+/** 命令表里的那些，见 pageCommands.ts 与 chrome/actions.ts。视图的次序与那里一致 */
 export const COMMANDS: KeyHint[] = [
     ...Object.values(rc.views).map((label, at) => ({
         keys: [String(at + 1)],
         label,
     })),
-    { keys: ["S"], label: rc.sync },
+    { keys: ["S"], label: s.sync },
     { keys: ["⌘F"], label: rc.find },
     { keys: ["["], label: rc.previous },
     { keys: ["]"], label: rc.next },
     { keys: ["⌘+", "+"], label: rc.zoomIn },
     { keys: ["⌘-", "-"], label: rc.zoomOut },
     { keys: ["⌘0", "0"], label: rc.fit },
+    { keys: ["⌘I"], label: s.facts },
 ];
 
 /** 选中文字或跳转之后才有意义的，由 keymap.ts 分发 */

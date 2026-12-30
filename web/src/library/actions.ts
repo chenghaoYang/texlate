@@ -2,48 +2,69 @@
 // 因此名字、快捷键和可用条件处处一致。能撤销的一律直接执行，不弹确认。
 
 import { batch, createSignal } from "solid-js";
-import { api, apiErrText, isTerminal } from "../api/client";
-import { openPaper } from "../explore/papers";
+import { isTerminal } from "../api/client";
+import { openPaper, translatePaper } from "../explore/papers";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
 import { settingsStore } from "../stores/settings";
-import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
 import type { Command } from "../ui/commands";
 import { showMenu, type MenuEntry, type MenuItem } from "../ui/menu";
 import { cardOf } from "./card";
 import { coverElement, readable, type Desk } from "./desk";
-import { stateOf, titleOf, type Entry } from "./entries";
-import { showDownloads } from "./files";
 import {
-    ASK_LIMIT,
-    askAbout,
-    chooseGroup,
-    paperCommands,
-    type At,
-} from "./paperCommands";
-import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
+    inside,
+    stateOf,
+    titleOf,
+    type Entry,
+    type Item,
+    type Outside,
+} from "./entries";
+import { showDownloads } from "./files";
+import { ASK_LIMIT, askAbout, paperCommands, type At } from "./paperCommands";
+import { troubleOf } from "./progress";
+import {
+    canRerun,
+    engineMenu,
+    remedyOf,
+    rerun,
+    stop,
+    worthRerun,
+} from "./runs";
+import { keep } from "./saved";
 import { a } from "./strings";
 import { canStudy, study } from "./study";
+import { discard } from "./trash";
 
 /** 右键菜单里的各组：打开与细读、标记、整理与带走、删除 */
 const USUAL = [
     [
         "library.open",
         "library.peek",
+        "library.translate",
         "library.insight",
         "library.compare",
         "library.ask",
         "library.stop",
         "library.rerun",
+        "library.key",
     ],
     ["library.keep", "library.read"],
-    ["library.group", "library.link"],
+    ["library.group", "library.link", "library.cite", "library.reveal"],
     ["library.remove"],
 ];
 
-const taskIds = (entries: readonly Entry[]) =>
-    entries.flatMap((entry) => entry.editions.map((task) => task.task_id));
+/** 还在翻译的不能删，要先停下来 */
+const removable = (entries: readonly Entry[]) =>
+    entries.filter((entry) =>
+        entry.editions.every((task) => isTerminal(task.status)),
+    );
+
+/** 去翻译页，这几篇已经摆好，等人按开始 */
+function translate(papers: readonly Outside[]): void {
+    if (papers.length === 1) translatePaper(papers[0].card);
+    else handPapers(papers.map(({ card }) => card));
+}
 
 export function createActions(desk: Desk) {
     const [info, setInfo] = createSignal<string>();
@@ -53,65 +74,56 @@ export function createActions(desk: Desk) {
         at: Element;
     }>();
 
-    const open = (entry: Entry) => {
+    const open = (item: Item) => {
         desk.flush();
-        if (readable(entry)) openPaper(cardOf(entry), coverElement(entry.id));
+        if (!item.task) desk.peek(item);
+        else if (readable(item)) openPaper(cardOf(item), coverElement(item.id));
         // 还没译好或没译成的，阅读页会显示进度、日志与原因
-        else navigate({ page: "reader", taskId: entry.task.task_id });
+        else navigate({ page: "reader", taskId: item.task.task_id });
     };
 
-    const removable = (entries: readonly Entry[]) =>
-        entries.filter((entry) =>
-            entry.editions.every((task) => isTerminal(task.status)),
-        );
-
-    /** 删除先移到「最近删除」，三十天内都能放回；文件此时一个不动 */
-    const remove = async (entries: readonly Entry[]) => {
-        const ids = taskIds(removable(entries));
-        if (!ids.length) return;
-        const write = async (trashed: boolean) => {
-            desk.hide(ids, trashed);
-            try {
-                await api.trash(ids, trashed);
-            } catch (cause) {
-                desk.hide(ids, !trashed);
-                throw cause;
-            }
-            await taskStore.refresh();
-            // 列表已经是新的，不必再替它遮着；没读到新列表时继续遮
-            if (!ids.some(taskStore.task)) desk.hide(ids, false);
-        };
-        const label = a.removed(entries.length, titleOf(entries[0]));
-        try {
-            await write(true);
-        } catch (cause) {
-            toast.err(apiErrText(cause));
-            return;
-        }
-        did({
-            key: "library:trash",
-            label,
-            undo: async () => {
-                await write(false);
-                desk.flash(ids);
-            },
-            redo: () => write(true),
-        });
+    /**
+     * 移到「最近删除」。选中的里面有还在翻译的，那几篇留下。还没收进来的没有文件可删，
+     * 移出「稍后读」；两种混在一起时说不清要删什么，不动。
+     */
+    const remove = (items: readonly Item[]) => {
+        const entries = inside(items);
+        if (!entries.length) return void keep(items, false);
+        if (entries.length < items.length) return;
+        const ready = removable(entries);
+        if (ready.length)
+            void discard(
+                ready.flatMap((entry) => entry.editions),
+                ready.length,
+                titleOf(ready[0]),
+            );
+        else toast.err(a.stopFirst, { key: "stopFirst" });
     };
 
     /**
      * 能做的全部，按「打开、整理、了解、带走、重译、删除」分段。命令面板、菜单栏
      * 和条目上的「更多」列出全部，右键只列常用的（见 USUAL）。
      */
-    const parts = (entries: readonly Entry[], at: () => At): Command[][] => {
-        const n = entries.length;
-        const one = n === 1 ? entries[0] : undefined;
-        const task = one?.task;
-        const state = one && stateOf(one);
+    const parts = (items: readonly Item[], at: () => At): Command[][] => {
+        const n = items.length;
+        const entries = inside(items);
+        const owned = entries.length === n;
+        const outside = items.filter((item): item is Outside => !item.task);
+        const one = n === 1 ? items[0] : undefined;
+        const entry = one && entries[0];
+        const task = entry?.task;
+        const state = entry && stateOf(entry);
         const canRead = entries.every(readable);
         const explore = !settingsStore.serverMode();
         const studied = entries.filter(canStudy);
-        const common = paperCommands(entries, at);
+        const doomed = removable(entries).length;
+        const tasks = entries.map(({ task }) => task);
+        const active = tasks.filter(({ status }) => !isTerminal(status));
+        /** 单独一篇时，原样再来多半没用的也给，由人决定；几篇里只算有可能译成的 */
+        const again = tasks.filter(one ? canRerun : worthRerun);
+        const locked = tasks.find((task) => troubleOf(task)?.remedy === "key");
+        const unlock = locked && (one || explore) && remedyOf(locked);
+        const common = paperCommands(items, at);
         const only = (test: unknown, ...commands: Command[]): Command[] =>
             test ? commands : [];
         const nested = (
@@ -129,7 +141,7 @@ export function createActions(desk: Desk) {
         });
         return [
             [
-                ...only(one, {
+                ...only(entry, {
                     id: "library.open",
                     label:
                         state === "active"
@@ -139,17 +151,24 @@ export function createActions(desk: Desk) {
                               : a.open,
                     icon: "bookOpen",
                     keys: "↩",
-                    run: () => open(one!),
+                    run: () => open(entry!),
                 }),
                 ...only(one, {
                     id: "library.peek",
                     label: a.peek,
                     icon: "eye",
                     keys: "␣",
+                    also: entry ? undefined : ["↩"],
                     // 还不能读的没有内容可看，改为说明它的情况
                     run: () => (canRead ? desk.peek(one!) : setInfo(one!.id)),
                 }),
-                ...only(explore && studied.length, {
+                ...only(outside.length, {
+                    id: "library.translate",
+                    label: a.translate(outside.length, n),
+                    icon: "translate",
+                    run: () => translate(outside),
+                }),
+                ...only(explore && owned && studied.length, {
                     id: "library.insight",
                     label: a.insight(studied.length),
                     icon: "sparkle",
@@ -161,33 +180,53 @@ export function createActions(desk: Desk) {
                     label: a.compare(n),
                     icon: "versus",
                     disabled: n > ASK_LIMIT,
-                    run: () => askAbout(entries, a.compareQuestion),
+                    run: () => askAbout(items, a.compareQuestion),
                 }),
                 ...common.ask,
-                ...only(state === "active", {
+                ...only(active.length, {
                     id: "library.stop",
-                    label: a.stop,
+                    label: a.stop(active.length, n),
                     icon: "stop",
-                    run: () => void stop(task!),
+                    run: () => void stop(active),
                 }),
+                ...only(again.length, {
+                    id: "library.rerun",
+                    label: a.rerun(again.length, n),
+                    icon: "retry",
+                    // 都能读了，只是有几段没译成，很少需要
+                    rare: canRead,
+                    run: () => void rerun(again),
+                }),
+                ...(unlock
+                    ? [
+                          {
+                              id: "library.key",
+                              label: unlock.label,
+                              icon: "settings" as const,
+                              run: () => unlock.run(document.body),
+                          },
+                      ]
+                    : []),
             ],
             [...common.keep, ...common.read, ...common.group],
             [
                 ...common.atlas,
-                ...only(one, {
+                ...only(entry, {
                     id: "library.info",
                     label: a.info,
                     icon: "info",
                     keys: "⌘I",
                     aliases: ["info", "index", "目录", "摘要", "章节"],
                     run: () =>
-                        setInfo(info() === one!.id ? undefined : one!.id),
+                        setInfo(info() === entry!.id ? undefined : entry!.id),
                 }),
             ],
             [
                 ...common.link,
+                ...common.cite,
                 ...common.title,
                 ...common.pdf,
+                ...common.reveal,
                 ...only(task && isTerminal(task.status) && state !== "failed", {
                     id: "library.files",
                     label: a.files,
@@ -198,14 +237,14 @@ export function createActions(desk: Desk) {
                 }),
             ],
             [
-                ...only(one && one.editions.length > 1, {
+                ...only(entry && entry.editions.length > 1, {
                     id: "library.editions",
                     label: a.editions,
                     icon: "stack",
                     run: () =>
                         setEditions({
-                            entry: one!,
-                            at: coverElement(one!.id) ?? document.body,
+                            entry: entry!,
+                            at: coverElement(entry!.id) ?? document.body,
                         }),
                 }),
                 ...only(canRead && task?.arxiv_id, {
@@ -216,14 +255,12 @@ export function createActions(desk: Desk) {
                     run: () =>
                         navigate({ page: "home", arxivId: task!.arxiv_id! }),
                 }),
-                ...only(task && canRerun(task), {
-                    id: "library.rerun",
-                    label: a.rerun,
-                    icon: "retry",
-                    run: () => void rerun(task!),
-                }),
+                // 没有译过的谈不上换引擎
                 ...only(
-                    task && canRerun(task) && !!task.arxiv_id,
+                    one &&
+                        again.length &&
+                        task!.status !== "needs_auth" &&
+                        task!.arxiv_id,
                     nested(
                         {
                             id: "library.engine",
@@ -235,17 +272,15 @@ export function createActions(desk: Desk) {
                     ),
                 ),
             ],
-            [
-                {
-                    id: "library.remove",
-                    label: a.remove(n),
-                    icon: "trash",
-                    keys: "⌫",
-                    danger: true,
-                    disabled: removable(entries).length < n,
-                    run: () => void remove(entries),
-                },
-            ],
+            only(owned, {
+                id: "library.remove",
+                label: a.remove(doomed || n),
+                icon: "trash",
+                keys: "⌫",
+                danger: true,
+                disabled: !doomed,
+                run: () => remove(entries),
+            }),
         ].filter((part) => part.length > 0) as Command[][];
     };
 
@@ -254,12 +289,12 @@ export function createActions(desk: Desk) {
             .filter((group) => group.length)
             .flatMap((group, index) => (index ? ["-", ...group] : group));
     /** 从按钮弹出的菜单：全部列出 */
-    const menu = (entries: readonly Entry[], at: At): MenuEntry[] =>
-        lined(parts(entries, () => at));
+    const menu = (items: readonly Item[], at: At): MenuEntry[] =>
+        lined(parts(items, () => at));
     /** 右键菜单：只留常用的三组，删除单独在最后 */
-    const shortMenu = (entries: readonly Entry[], at: At): MenuEntry[] => {
+    const shortMenu = (items: readonly Item[], at: At): MenuEntry[] => {
         const all = new Map(
-            parts(entries, () => at)
+            parts(items, () => at)
                 .flat()
                 .map((command) => [command.id, command]),
         );
@@ -274,8 +309,6 @@ export function createActions(desk: Desk) {
         parts,
         menu,
         shortMenu,
-        chooseGroup,
-        askAbout,
         remedy: (entry: Entry) => remedyOf(entry.task),
         info,
         setInfo,

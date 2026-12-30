@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
-from typing import TYPE_CHECKING
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
@@ -28,6 +28,26 @@ def _require_local() -> None:
         raise _api_error(403, "论文精读仅在本机模式下可用", "forbidden")
 
 
+def _act(
+    service: InsightService,
+    row: dict[str, Any],
+    action: str,
+    question: str = "",
+    finished_at: float | None = None,
+) -> None:
+    """对一篇论文做一件事。"""
+    if action == "ask":
+        service.ask(row, question)
+    elif action == "restore":
+        service.restore(row, finished_at)
+    elif action == "stop":
+        service.stop(row, "reading")
+    elif action == "stop_answer":
+        service.stop(row, "answer")
+    else:
+        service.analyze(row, fresh=action == "refresh")
+
+
 def register(app: FastAPI, deps: AppDeps) -> None:
     """注册精读接口；此时存储尚未打开，仅创建调度器。"""
     service = InsightService(deps)
@@ -46,36 +66,33 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         """批量精读、重写或停止；补写时已写完的不重复。"""
         _require_local()
         for task_id in body.tasks:
-            # 已删除或还没有原文 PDF 的跳过，不影响其余各篇。
-            with suppress(HTTPException, _ApiError):
-                row = deps.get_task(request, task_id)
-                if body.action == "stop":
-                    service.stop(row, "reading")
-                else:
-                    service.analyze(row, fresh=body.action == "refresh")
+            try:
+                _act(service, deps.get_task(request, task_id), body.action)
+            except HTTPException:
+                continue  # 已经删除
+            except _ApiError as exc:
+                # 只有这一篇不行的跳过；磁盘满了则哪篇都写不了，要说清楚。
+                if exc.status == HTTPStatus.INSUFFICIENT_STORAGE:
+                    raise
         return service.index(deps.auth(request).tenant)
 
     @app.get("/api/task/{task_id}/insight")
     async def get_insight(request: Request, task_id: str) -> InsightState:
         """查询一篇的精读与追问，只读且不触发模型。"""
         _require_local()
-        return service.state(deps.get_task(request, task_id))
+        row = deps.get_task(request, task_id)
+        await service.follow(row)
+        return service.state(row)
 
     @app.post("/api/task/{task_id}/insight")
     async def post_insight(
         request: Request, task_id: str, body: InsightRequest
     ) -> InsightState:
-        """撰写、重写、追问或停止；后台执行并立即返回最新状态。"""
+        """撰写、重写、换回上一份、追问或停止；后台执行并立即返回最新状态。"""
         _require_local()
         row = deps.get_task(request, task_id)
-        if body.action == "ask":
-            service.ask(row, body.question)
-        elif body.action == "stop":
-            service.stop(row, "reading")
-        elif body.action == "stop_answer":
-            service.stop(row, "answer")
-        else:
-            service.analyze(row, fresh=body.action == "refresh")
+        await service.follow(row)
+        _act(service, row, body.action, body.question, body.finished_at)
         return service.state(row)
 
 

@@ -69,18 +69,17 @@
     color: var(--ink);
     font-weight: 600;
 }
-.today-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--gap-3);
-}
 
 /* ---------- 大卡的行 ---------- */
 
 .today-rows {
     display: grid;
     gap: var(--gap-4);
+}
+/* 在眼前等出来的一期淡入，打开时就有的直接画出来 */
+.today-rows.awaited,
+.today-rows.awaited ~ * {
+    animation: ui-fade-in 0.4s ease-out;
 }
 .today-row {
     display: flex;
@@ -168,6 +167,24 @@
 .story-cover.full [data-size="s"] h2 {
     font: 700 var(--text-large) var(--font-title);
 }
+/* 名字与后面的话分两级。名字不断开，栏太窄时整个收小：--long 是最长的词有几个字宽 */
+.story h2 > :is(.story-name, .story-rest) {
+    display: block;
+}
+.story h2 > .story-name {
+    font-size: min(1em, var(--column) / var(--long));
+}
+.story h2 > .story-rest {
+    margin-top: 2px;
+    font: 600 var(--text-headline) var(--font-title);
+}
+.story.wide h2 > .story-rest {
+    font: 600 var(--text-title) var(--font-title);
+}
+.story.full h2 > .story-rest {
+    margin-top: 4px;
+    font: 600 var(--text-title-lg) var(--font-title);
+}
 .story-kicker {
     margin-bottom: 4px !important;
     color: var(--print-soft);
@@ -177,25 +194,28 @@
     margin-top: 8px !important;
     color: var(--print-soft);
     font: 400 var(--text-body) var(--font-ui);
-    text-wrap: pretty;
 }
 .story.wide .story-dek,
 .story.full .story-dek {
     max-width: 34em;
     font: 400 var(--text-lead) var(--font-ui);
 }
+/* --column 是一行字有多宽 */
 .story-words {
+    --column: calc(100cqw - 44px);
     position: absolute;
     inset: auto 0 0;
     padding: 20px 22px 22px;
 }
 .story.wide .story-words {
+    --column: calc(100cqw - 56px);
     padding: 22px 28px 26px;
 }
 
 /* ---------- 封面故事 ---------- */
 
 .story-cover.full .story-words {
+    --column: calc(42cqw - 60px);
     inset: 0 auto 0 0;
     display: flex;
     flex-direction: column;
@@ -204,6 +224,7 @@
     padding: 32px 24px 32px 36px;
 }
 .story-cover.wide .story-words:has(+ .story-fan) {
+    --column: calc(100cqw - 224px);
     padding-right: 196px;
 }
 .story-fan {
@@ -247,27 +268,16 @@
     rotate: var(--turn);
     transform-origin: 50% 0;
 }
-/* 夹子 */
-.story-hung::before {
-    content: "";
-    position: absolute;
+.story-hung > .paper-clip {
     top: -9px;
     left: 50%;
-    z-index: 1;
-    width: 9px;
-    height: 24px;
     translate: -50%;
-    border-radius: 2.5px;
-    background: linear-gradient(90deg, #e9b46f, #cf914a);
-    box-shadow:
-        inset 0 0 0 0.5px rgb(0 0 0 / 0.18),
-        0 1px 3px rgb(0 0 0 / 0.3);
 }
 .story-hung .paper-face {
     margin-top: 6px;
 }
 .story-hung figcaption,
-.story-steps span {
+.story-steps li > span:last-child {
     color: var(--print-soft);
     font: 400 var(--text-note) var(--font-ui);
     font-variant-numeric: tabular-nums;
@@ -276,12 +286,12 @@
     margin-top: 10px;
     text-align: center;
 }
-:is(figcaption, .story-steps span) > b {
+:is(.story-hung, .story-spread) figcaption > b,
+.story-steps span > b {
     display: block;
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
 }
-/* 没有短名的论文写整个题目，太长时截断 */
 .story-steps span > b,
 .story-spread figcaption > :is(b, span) {
     display: -webkit-box;
@@ -325,95 +335,142 @@
 
 /* ---------- 两种看法 ---------- */
 
+/* 左右两半各有开头、封面和说明，三行分别对齐。封面占剩下的高度，说明写几行它就让几行。
+   --seam 是中间那道口子最远伸到哪里，字和它至少隔十四个像素 */
 .story-spread {
+    --clear: calc(var(--seam) + 14px);
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template: auto minmax(0, 1fr) auto / 1fr 1fr;
+    row-gap: 18px;
+    padding: 26px 0;
     color: var(--print-block);
 }
 .story-spread > div {
-    position: relative;
-    padding: 26px 28px;
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding: 0 var(--clear) 0 28px;
 }
 .story-spread > div + div {
-    padding-left: 34px;
+    padding: 0 28px 0 var(--clear);
 }
-.story-spread :is(.story-kicker, .story-dek) {
+.story-spread :is(.story-kicker, .story-dek, figcaption) {
     color: var(--print-block-soft);
 }
-.story-spread > div + div :is(.story-dek, figcaption) {
+/* 另一半是浅纸，印深色字 */
+.story-spread > div + div {
     color: var(--print-other);
 }
-.story-spread > div + div .story-dek {
-    margin-top: 21px !important;
+.story-spread > div + div :is(.story-dek, figcaption) {
+    color: var(--print-other-soft);
+}
+/* 与左边题目的第一行对齐 */
+.story-spread .story-dek {
+    margin-top: 25px !important;
 }
 .story-spread figure {
-    position: absolute;
-    inset: auto 28px 26px;
     display: grid;
-    gap: 14px 18px;
-}
-.story-spread > div + div figure {
-    left: 34px;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
 }
 .story-spread .paper-face {
-    width: clamp(112px, 24cqw, 184px);
-    rotate: 2deg;
+    flex: none;
+    width: auto;
+    height: 100%;
+    /* 半张卡片减去左右留白，封面不比这更宽 */
+    max-height: calc((50cqw - 28px - var(--clear)) * 22 / 17);
+    justify-self: start;
+    rotate: 1.5deg;
 }
 .story-spread > div:first-child .paper-face {
-    rotate: -2deg;
-}
-@container story (min-width: 860px) {
-    .story-spread figure {
-        grid-template-columns: auto 1fr;
-        align-items: end;
-    }
+    rotate: -1.5deg;
 }
 .story-spread figcaption {
-    color: var(--print-block-soft);
     font: 400 var(--text-body) var(--font-ui);
 }
 .story-spread figcaption > b {
-    margin-bottom: 2px;
+    margin-bottom: 4px;
     color: var(--print-block);
 }
+.story-spread > div + div figcaption > b {
+    color: var(--print-other);
+}
+/* 整行宽时结论紧挨着封面写在旁边 */
+@container story (min-width: 960px) {
+    .story-spread figure {
+        display: flex;
+        gap: 24px;
+        align-self: center;
+    }
+    .story-spread .paper-face {
+        width: min(50%, 250px);
+        height: auto;
+        max-height: none;
+    }
+    .story-spread figcaption {
+        font: 400 var(--text-lead) var(--font-ui);
+    }
+    .story-spread figcaption > b {
+        margin-bottom: 8px;
+        font: 600 var(--text-title) var(--font-title);
+        -webkit-line-clamp: 4;
+    }
+    .story-spread figcaption > span {
+        -webkit-line-clamp: 6;
+    }
+}
 .story-spread.stacked {
-    grid-template: 56% 44% / 1fr;
+    display: block;
+    padding: 0;
 }
 .story-spread.stacked > div {
-    padding: 20px 22px;
-}
-.story-spread.stacked figure {
-    inset: auto 22px 20px;
-    grid-template-columns: auto 1fr;
-    align-items: end;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 56%;
+    padding: 20px 22px var(--clear);
 }
 .story-spread.stacked > div + div {
-    padding-top: 30px;
+    height: 44%;
+    padding: var(--clear) 22px 20px;
+}
+.story-spread.stacked .story-dek {
+    margin-top: 0 !important;
+}
+.story-spread.stacked figure {
+    display: flex;
+    gap: 18px;
+    align-items: end;
 }
 .story-spread.stacked .paper-face {
     width: 84px;
+    height: auto;
 }
 /* 故事页的封面：两张论文隔着缝，一左一右 */
 .story-spread.bare {
+    display: grid;
     grid-template: 1fr 1fr / 1fr;
+    padding: 0;
 }
 .story-spread.bare > div {
-    display: grid;
+    grid-row: auto;
+    grid-template: none;
     place-items: center start;
     padding: 0 12%;
 }
 .story-spread.bare > div + div {
     justify-items: end;
-    padding: 0 12%;
 }
 .story-spread.bare figure {
-    position: static;
+    display: block;
     width: 58%;
 }
 .story-spread.bare .paper-face {
     width: 100%;
+    height: auto;
+    max-height: none;
 }
 
 /* ---------- 空白 ---------- */
@@ -477,7 +534,7 @@
     width: 26px;
     border-radius: 2px;
 }
-.story-source span:last-child {
+.story-source > span:last-child {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
@@ -586,7 +643,8 @@
     transform: matrix(1, -0.0699, 1, 0.2493, 0, 0);
     transform-origin: 0 100%;
 }
-.story-words.beside {
+.story .story-words.beside {
+    --column: calc(46cqw - 56px);
     inset: 0 auto 0 0;
     display: flex;
     flex-direction: column;
@@ -613,78 +671,8 @@
     font: 400 var(--text-body) var(--font-ui);
 }
 
-/* ---------- 大牌子：空、编排中、连不上 ---------- */
+/* ---------- 还在等 ---------- */
 
-.today-plaque,
-.today-end {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    border-radius: var(--radius-card);
-    color: var(--print);
-    box-shadow: var(--lift-1);
-}
-:is(.today-plaque, .today-end) > .paper-art {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-}
-.today-plaque {
-    display: flex;
-    height: clamp(420px, 100svh - 240px, 560px);
-}
-.today-plaque > div:last-child {
-    display: flex;
-    flex-direction: column;
-    justify-content: end;
-    width: 46%;
-    padding: 36px 28px 40px 40px;
-}
-:is(.today-plaque, .today-end) :is(h2, p) {
-    margin: 0;
-}
-.today-plaque h2 {
-    font: 700 var(--text-large) var(--font-title);
-    text-wrap: balance;
-}
-.today-plaque p {
-    margin-top: 10px;
-    color: var(--print-soft);
-    font: 400 var(--text-lead) var(--font-ui);
-}
-.today-plaque .today-actions {
-    margin-top: 24px;
-}
-.today-plaque .ui-pill:not(.solid) {
-    background: color-mix(in srgb, var(--print) 9%, transparent);
-    color: var(--print);
-}
-.today-progress {
-    display: grid;
-    gap: 8px;
-    margin-top: 28px;
-    color: var(--print-soft);
-    font: 400 var(--text-body) var(--font-ui);
-}
-.today-progress progress {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 5px;
-    border: 0;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--print) 14%, transparent);
-    overflow: hidden;
-}
-.today-progress ::-webkit-progress-bar {
-    background: none;
-}
-.today-progress ::-webkit-progress-value {
-    border-radius: 3px;
-    background: var(--print);
-    transition: width 0.8s ease-out;
-}
-/* 还没有应答：过一会儿才显出占位，通常看不到 */
 /* 还没有内容时先摆出版面的样子，字等确实慢了再出来 */
 .today-waiting {
     position: relative;
@@ -715,28 +703,142 @@
 
 /* ---------- 结尾 ---------- */
 
-.today-end {
-    height: 236px;
+.today-close {
     margin-top: var(--gap-8);
 }
-.today-end > div:last-child {
-    display: grid;
-    justify-items: start;
-    gap: 6px;
-    max-width: 62%;
-    padding: 28px 32px;
+/* 下面留出来的是山 */
+.today-end {
+    padding-bottom: 96px;
+}
+/* 右边留给太阳、月亮和星星 */
+.today-end-words {
+    max-width: 64%;
+    padding: 32px 32px 0;
 }
 .today-end h2 {
-    font: 700 var(--text-title-lg) var(--font-title);
+    font: 700 var(--text-large) var(--font-title);
 }
 .today-end p {
+    margin-top: 4px;
     color: var(--print-soft);
-    font: 400 var(--text-body) var(--font-ui);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.today-end .today-actions {
+    margin-top: 12px;
 }
 .today-end .ui-pill {
-    margin-top: 8px;
     background: color-mix(in srgb, var(--print) 9%, transparent);
     color: var(--print);
+}
+.today-wishes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 24px;
+}
+.today-wishes > :is(h3, .today-wished) {
+    flex-basis: 100%;
+    margin: 0;
+}
+.today-wishes > h3 {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.today-wished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+.today-end .today-wished > p {
+    margin: 0;
+    /* 换字的一瞬间是空的。滚到底时少了这一行，整页会往下跳一下 */
+    min-height: 1lh;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-wished > .ui-link {
+    padding: 0;
+    color: var(--print);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 3px;
+}
+.today-wish {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px 0 10px;
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--print) 11%, transparent);
+    color: var(--print);
+    font: 500 var(--text-body) var(--font-ui);
+    transition:
+        background-color var(--fade),
+        color var(--fade),
+        scale var(--spring-quick);
+}
+.today-wish:hover {
+    background: color-mix(in srgb, var(--print) 18%, transparent);
+}
+.today-wish:active {
+    scale: 0.96;
+}
+.today-wish > svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+}
+.today-wish[aria-pressed="true"] {
+    background: var(--print);
+    color: var(--print-ground);
+}
+.today-wish[aria-pressed="true"] > svg {
+    fill: #f2a227;
+    stroke: #f2a227;
+}
+/* 星星亮起来的那一下 */
+.today-glint {
+    position: absolute;
+    width: 72px;
+    height: 72px;
+    margin: -36px 0 0 -36px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgb(255 226 150 / 0.9),
+        rgb(255 210 120 / 0.35) 32%,
+        transparent 68%
+    );
+    opacity: 0;
+    pointer-events: none;
+    animation: today-glint 0.9s ease-out;
+}
+@keyframes today-glint {
+    from {
+        opacity: 1;
+        scale: 0.2;
+    }
+    40% {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+        scale: 1.5;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .today-glint {
+        display: none;
+    }
+}
+/* 像书末的版权页 */
+.today-colophon {
+    margin: var(--gap-4) 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* 与 arrange.ts 一致：放不下一宽一窄时只排一列 */

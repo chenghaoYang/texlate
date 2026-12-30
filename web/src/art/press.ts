@@ -131,7 +131,8 @@ function cutOut(
     place(0);
     fill(holes);
     for (const run of sheet.letters?.runs ?? []) {
-        const hole = stamp(run, sheet.letters!.inset * run.size, table);
+        const hole = draft(table, "letters");
+        stamp(run, sheet.letters!.inset * run.size, table, hole);
         const press = (color: string, shift: number) => {
             hole.globalCompositeOperation = "source-in";
             hole.fillStyle = color;
@@ -151,38 +152,62 @@ function cutOut(
 /** 镂空字用笔画最粗的窄体，才容得下几级台阶 */
 export const LETTER_FONT = (size: number) =>
     `900 ${size}px "Avenir Next Condensed", -apple-system, sans-serif`;
-/** 收窄字形时取几个方向，十二个已看不出棱角 */
-const TURNS = 12;
 
-/** 一段字的形状，四周往里收 inset。把字朝一圈方向各挪一点，取它们的交集 */
+/** 汉字的字形是一笔一笔叠出来的，笔画交叉处也有轮廓 */
+const STACKED = /\p{Script=Han}/u;
+/** 收这种字时朝几个方向各挪一次 */
+const TURNS = 16;
+
+/** 一段字的形状，四周往里收 inset */
 function stamp(
     { text, at, size }: Letters["runs"][number],
     inset: number,
     table: Table,
-): CanvasRenderingContext2D {
+    g: CanvasRenderingContext2D,
+) {
     const { unit, pad, left = 0 } = table;
-    const g = draft(table, "letters");
+    g.setTransform(unit, 0, 0, unit, pad + left, pad);
     g.font = LETTER_FONT(size);
-    const write = (dx: number, dy: number) => {
-        g.setTransform(
-            unit,
-            0,
-            0,
-            unit,
-            pad + left + dx * unit,
-            pad + dy * unit,
+    g.fillText(text, ...at);
+    if (inset && STACKED.test(text)) {
+        // 沿轮廓擦会在交叉处也擦出缝来，所以让字和挪开一点的自己求交
+        const whole = draft(table, "whole");
+        whole.drawImage(g.canvas, 0, 0);
+        const box = g.measureText(text);
+        const [x, y] = [
+            at[0] - box.actualBoundingBoxLeft,
+            at[1] - box.actualBoundingBoxAscent,
+        ];
+        g.save();
+        // 求交会动到整张画布，只圈出字的那一块，省下大半时间
+        g.beginPath();
+        g.rect(
+            x,
+            y,
+            at[0] + box.actualBoundingBoxRight - x,
+            at[1] + box.actualBoundingBoxDescent - y,
         );
-        g.fillText(text, ...at);
-    };
-    write(0, 0);
-    g.globalCompositeOperation = "destination-in";
-    const turns = inset ? TURNS : 0;
-    for (let i = 0; i < turns; i++) {
-        const turn = (i / TURNS) * Math.PI * 2;
-        write(Math.cos(turn) * inset, Math.sin(turn) * inset);
+        g.clip();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalCompositeOperation = "destination-in";
+        for (let i = 0; i < TURNS; i++) {
+            const angle = (i / TURNS) * 2 * Math.PI;
+            const reach = inset * unit;
+            g.drawImage(
+                whole.canvas,
+                Math.cos(angle) * reach,
+                Math.sin(angle) * reach,
+            );
+        }
+        g.restore();
+    } else if (inset) {
+        // 先写满，再沿笔画的边擦掉一圈
+        g.globalCompositeOperation = "destination-out";
+        g.lineJoin = "round";
+        g.lineWidth = inset * 2;
+        g.strokeText(text, ...at);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    return g;
 }
 
 /** 把一层纸连同影子放到目标画布上 */
@@ -196,7 +221,9 @@ export function lay(
 ) {
     const { width, unit } = table;
     const own =
-        sheet.hue === undefined ? colors : paperPalette(sheet.hue, scheme);
+        sheet.hue === undefined
+            ? colors
+            : paperPalette(sheet.hue, scheme, colors.tone);
     const paper = cutOut(sheet, table, own, focus, scheme);
     const rise = sheet.rise ?? 1;
     /** 纸画在画布外，只让影子落进来，切口的抗锯齿因此不会被叠粗 */

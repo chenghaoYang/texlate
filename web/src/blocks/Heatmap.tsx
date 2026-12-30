@@ -1,12 +1,14 @@
-// 热图：单色深浅，格内写数，空值画斜线。正负都有时以零为界分两色。
+// 热图：单色深浅，格内写数，空值画斜线。正负都有时以零为界分两色，越靠近零越灰。
 
 import { createMemo, For, Show } from "solid-js";
 import type { HeatmapBlock } from "../api/client";
 import Chart, { type Readout } from "./Chart";
-import { createFocus, createWidth } from "./focus";
-import { decimals, num, withUnit } from "./numbers";
+import { createFocus, createWidth, stepping } from "./focus";
+import { formatterFor, withUnit } from "./numbers";
 import { textWidth } from "./plot";
+import { langOf } from "./prose";
 import { s } from "./strings";
+import { heatmapTable } from "./tables";
 
 const GAP = 2;
 
@@ -23,17 +25,17 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
     const numbers = createMemo(() =>
         cells().filter((value): value is number => value !== null),
     );
-    const digits = createMemo(() => decimals(numbers()));
-    const signed = () =>
-        Math.min(...numbers()) < 0 && Math.max(...numbers()) > 0;
+    const write = createMemo(() => formatterFor(numbers()));
+    const low = createMemo(() => Math.min(...numbers()));
+    const high = createMemo(() => Math.max(...numbers()));
+    const signed = () => low() < 0 && high() > 0;
     /** 深浅：单向时最小到最大，正负都有时按离零的远近 */
-    const depth = (value: number) => {
-        const low = Math.min(...numbers());
-        const high = Math.max(...numbers());
-        if (signed())
-            return Math.abs(value) / Math.max(Math.abs(low), Math.abs(high));
-        return high === low ? 0.5 : (value - low) / (high - low);
-    };
+    const depth = (value: number) =>
+        signed()
+            ? Math.abs(value) / Math.max(-low(), high())
+            : high() === low()
+              ? 0.5
+              : (value - low()) / (high() - low());
     /** 行名一列的宽度，含与格子之间的空 */
     const names = createMemo(() =>
         Math.min(
@@ -49,19 +51,24 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
             cell() >=
             Math.max(
                 0,
-                ...numbers().map((value) =>
-                    textWidth(num(value, digits()), 12),
-                ),
+                ...numbers().map((value) => textWidth(write()(value), 12)),
             ) +
                 6,
     );
+    /** 列名两行也放不下，或有一个词比一格还宽时，斜着写 */
     const slanted = createMemo(() =>
         props.block.x_labels.some(
-            (label) => textWidth(label, 11) > cell() * 1.9,
+            (label) =>
+                textWidth(label, 11) > cell() * 1.9 ||
+                label
+                    .split(/[\s-]+/)
+                    .some(
+                        (word) => langOf(word) && textWidth(word, 11) > cell(),
+                    ),
         ),
     );
     const text = (value: number | null) =>
-        value === null ? "—" : withUnit(num(value, digits()), props.block.unit);
+        value === null ? "—" : withUnit(write()(value), props.block.unit);
 
     const readout = (): Readout | undefined => {
         const at = focus.at();
@@ -79,27 +86,34 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
             icon="table"
             title={props.block.title}
             rest={
-                numbers().length
-                    ? s.range(
-                          text(Math.min(...numbers())),
-                          text(Math.max(...numbers())),
-                      )
-                    : s.empty
+                !numbers().length ? (
+                    s.empty
+                ) : low() === high() ? (
+                    text(low())
+                ) : (
+                    <span
+                        class="bk-ramp"
+                        classList={{ signed: signed() }}
+                        role="img"
+                        aria-label={s.range(text(low()), text(high()))}
+                        style={{
+                            "--zero": `${(-low() / (high() - low())) * 100}%`,
+                            "--from": depth(low()),
+                            "--to": depth(high()),
+                        }}
+                    >
+                        {text(low())}
+                        <i />
+                        {text(high())}
+                    </span>
+                )
             }
             readout={readout()}
-            data={{
-                columns: ["", ...props.block.x_labels],
-                rows: props.block.y_labels.map((label, y) => [
-                    label,
-                    ...props.block.x_labels.map((_, x) =>
-                        text(props.block.values[y]?.[x] ?? null),
-                    ),
-                ]),
-            }}
+            data={heatmapTable(props.block)}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"
-            onKey={(e) => focus.key(e, cells().length, columns())}
+            onKey={(e) => focus.key(e, stepping(cells().length, columns()))}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
@@ -172,7 +186,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
                                                     value() !== null
                                                 }
                                             >
-                                                {num(value()!, digits())}
+                                                {write()(value()!)}
                                             </Show>
                                         </span>
                                     );

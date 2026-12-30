@@ -10,7 +10,7 @@ from texlate.server.schemas.common import omit_none
 
 ReaderViewKind = Literal["pdf", "html", "dom"]
 ReaderSide = Literal["original", "translated"]
-ReaderMode = Literal["original", "translated", "split", "guide"]
+ReaderMode = Literal["original", "translated", "split", "reading", "insight"]
 
 
 class Pos(BaseModel):
@@ -47,6 +47,25 @@ class AlignmentRegion(BaseModel):
     translated: RegionCoord
 
 
+class LabelPlace(BaseModel):
+    """一个标签在其中一份 PDF 里的落点。"""
+
+    dest: str
+    page: int
+    fraction: float
+
+
+class AlignmentReference(BaseModel):
+    """同一个标签在两份 PDF 里的落点，次序对不上、没有进入滚动对齐的也在内。"""
+
+    #: 源码里 ``\label`` 的名字；文献条目是引用键。
+    key: str
+    #: PDF 锚点的种类，如 section、figure、table、equation、cite。
+    kind: str
+    original: LabelPlace
+    translated: LabelPlace
+
+
 class AlignmentHeights(BaseModel):
     """原文与译文 PDF 各页高度数组。"""
 
@@ -61,6 +80,7 @@ class Alignment(BaseModel):
     heights: AlignmentHeights | None = omit_none()
     pairs: list[AlignmentPair] | None = omit_none()
     regions: list[AlignmentRegion] | None = omit_none()
+    references: list[AlignmentReference] | None = omit_none()
 
 
 class ReaderDoc(BaseModel):
@@ -92,17 +112,35 @@ class ReadingPositions(BaseModel):
     translated: Pos | None = omit_none()
 
 
+class ReadingSpot(BaseModel):
+    """重排视图里读到的地方。
+
+    ``block`` 与 ``fraction`` 是内容块和块内的比例；``seq`` 与 ``part`` 是离它最近的
+    译块和译块内的比例，换到 PDF 或换一种语言时靠后两个找回同一处。
+    """
+
+    block: str
+    fraction: float
+    seq: int | None = omit_none()
+    part: float
+
+
 class ReadingState(BaseModel):
-    """阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。"""
+    """阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。
+
+    ``seconds`` 是在这篇上一共停留的秒数；提交时给的是又停留了多久，由服务累加。
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     positions: ReadingPositions | None = omit_none()
+    spot: ReadingSpot | None = omit_none()
     active: ReaderSide | None = omit_none()
     mode: ReaderMode | None = omit_none()
     zoom: str | None = omit_none()
     sync: bool | None = omit_none()
     swapped: bool | None = omit_none()
+    seconds: float | None = omit_none(ge=0)
     document_version: str | None = omit_none()
 
 
@@ -114,6 +152,8 @@ class ReaderInfoResponse(BaseModel):
     seqpos: dict[str, SeqPosEntry] = Field(default_factory=dict)
     reading: ReadingState = Field(default_factory=ReadingState)
     view: ReaderViewKind
+    #: 有 LaTeX 源码，可以重排。
+    reflow: bool = False
     dual_url: str | None = omit_none()
     sentmap_url: str | None = omit_none()
 

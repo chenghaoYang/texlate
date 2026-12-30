@@ -9,14 +9,14 @@ const LONG_WAIT = 5;
 
 export default function Step(props: {
     text: string;
-    /** 从什么时候开始的，以秒计 */
-    since: number;
+    /** 从什么时候开始的，以秒计；还没轮到时不给 */
+    since?: number;
     /** 接在用时后面的进展，如已经想了多少 */
     more?: string;
     /** 停下的办法 */
     children?: JSX.Element;
 }) {
-    const seconds = createElapsed(() => props.since);
+    const seconds = createElapsed(() => props.since ?? Infinity);
     return (
         <p class="insight-step">
             <i class="insight-pulse" aria-hidden="true" />

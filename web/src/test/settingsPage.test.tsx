@@ -34,6 +34,7 @@ import {
 } from "../settings/items";
 import Palette from "../shell/palette/Palette";
 import { settingsStore } from "../stores/settings";
+import { PAPER_THEME_IDS } from "../theme/catalog";
 import { applyInterfaceTheme, paperTheme, uiTheme } from "../theme/preferences";
 import { openPalette } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
@@ -313,6 +314,7 @@ describe("在各类之间走动", () => {
 
     it("在命令面板里选一项设置，直接停在那一行", async () => {
         vi.spyOn(api, "asks").mockResolvedValue({
+            papers: {},
             threads: [],
             suggestions: [],
         });
@@ -341,11 +343,11 @@ describe("在各类之间走动", () => {
 });
 
 describe("阅读", () => {
-    it("十四种纸色都有小样，“跟随界面”那张随界面颜色变，选了立即用上", async () => {
+    it("每种纸色都有小样，“跟随界面”那张随界面颜色变，选了立即用上", async () => {
         const root = document.documentElement;
         const before = [uiTheme.get(), paperTheme.get()] as const;
         await open("reading");
-        expect(all(".paper-preview")).toHaveLength(14);
+        expect(all(".paper-preview")).toHaveLength(PAPER_THEME_IDS.length);
         const back = (id: string) =>
             q(
                 `.tiles-paper [value="${id}"] + .tile-face .paper-preview`,

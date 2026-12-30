@@ -24,6 +24,7 @@ export interface components {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
       pairs?: components["schemas"]["AlignmentPair"][];
+      references?: components["schemas"]["AlignmentReference"][];
       regions?: components["schemas"]["AlignmentRegion"][];
     };
     AlignmentHeights: {
@@ -34,6 +35,12 @@ export interface components {
       id?: string;
       original: components["schemas"]["Pos"];
       translated: components["schemas"]["Pos"];
+    };
+    AlignmentReference: {
+      key: string;
+      kind: string;
+      original: components["schemas"]["LabelPlace"];
+      translated: components["schemas"]["LabelPlace"];
     };
     AlignmentRegion: {
       id?: string;
@@ -61,8 +68,16 @@ export interface components {
       title: string;
       version?: number | null;
     };
+    ArxivPapers: {
+      papers: Record<string, components["schemas"]["ArxivPaper"]>;
+    };
+    AskIdeas: {
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
+    };
     AskList: {
-      suggestions: string[];
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
       threads: components["schemas"]["AskSummary"][];
     };
     AskQuote: {
@@ -82,9 +97,13 @@ export interface components {
       quotes: components["schemas"]["AskQuote"][];
       state: "running" | "done" | "error";
     };
+    AskSuggestion: {
+      papers: string[];
+      question: string;
+    };
     AskSummary: {
       id: string;
-      status: "queued" | "running" | "done" | "error" | "stopped";
+      status: "queued" | "running" | "done" | "error" | "stopped" | "unreadable";
       title: string;
       turns: number;
       updated_at: number;
@@ -104,6 +123,8 @@ export interface components {
       error: string;
       finished_at: number | null;
       followups: string[];
+      garbled: number;
+      missing: string[];
       model: string;
       question: string;
       started_at: number;
@@ -187,9 +208,15 @@ export interface components {
       better: "" | "higher" | "lower";
       items: components["schemas"]["Bar"][];
       note: string;
+      omitted: number;
       title: string;
       type: "bars";
       unit: string;
+    };
+    Beside: {
+      label: string;
+      shown: string;
+      values: number[];
     };
     CalloutBlock: {
       cites: components["schemas"]["Cite"][];
@@ -249,6 +276,16 @@ export interface components {
       channels: components["schemas"]["PublicChannel"][];
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
+      service: "ready" | "resting" | "missing";
+    };
+    Chart: {
+      at: number;
+      hues: Record<string, number>;
+      library: Record<string, components["schemas"]["PaperCard"]>;
+      page: number;
+      papers: components["schemas"]["PaperCard"][];
+      themes: string[];
+      trouble: "unreachable" | "limited" | "upstream" | null;
     };
     ChunkEventData: {
       cached: number;
@@ -272,11 +309,19 @@ export interface components {
       page: number | null;
       paper: string;
       quote: string;
+      said: components["schemas"]["Said"][];
     };
     CompilerAvailability: {
       babeldoc: boolean;
       "hjfy-pdflatex": boolean;
       xelatex: boolean;
+    };
+    CoverValue: {
+      cite: components["schemas"]["Cite"];
+      label: string;
+      lead: boolean;
+      shown: string;
+      value: number;
     };
     DiscoverCategory: {
       custom_categories: components["schemas"]["DiscoverTopic"][];
@@ -284,12 +329,8 @@ export interface components {
       subcategories: components["schemas"]["DiscoverTopic"][];
       value: string;
     };
-    DiscoverFeedResponse: {
-      page?: number;
-      papers?: components["schemas"]["DiscoverPaper"][];
-      [key: string]: unknown;
-    };
     DiscoverHit: {
+      card?: components["schemas"]["PaperCard"] | null;
       link?: string;
       paperId?: string;
       snippet?: string;
@@ -306,26 +347,6 @@ export interface components {
       overview?: string | Record<string, unknown> | null;
       summary?: components["schemas"]["AxSummary"] | null;
       title?: string;
-    };
-    DiscoverPaper: {
-      abstract?: string;
-      authors?: unknown;
-      canonical_id?: string;
-      feed_description?: string;
-      github_stars?: number;
-      github_url?: string;
-      id?: string;
-      image_url?: string;
-      metrics?: Record<string, unknown>;
-      organization_info?: unknown;
-      paper_group_id?: string;
-      paper_summary?: Record<string, unknown>;
-      publication_date?: string;
-      source_name?: string;
-      title?: string;
-      topics?: string[];
-      universal_paper_id?: string;
-      [key: string]: unknown;
     };
     DiscoverTopic: {
       label: string;
@@ -372,6 +393,7 @@ export interface components {
       caption?: components["schemas"]["DocText"];
       id: string;
       kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
       number: string;
       type: "float";
     };
@@ -509,6 +531,7 @@ export interface components {
     };
     DoneEventData: {
       artifacts: Record<string, string>;
+      published_rev?: number;
       stats: components["schemas"]["DoneStats"];
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth" | "deleted";
     };
@@ -610,8 +633,9 @@ export interface components {
       unit: string;
     };
     FeedbackRequest: {
-      key: string;
-      signal: "open" | "save" | "unsave" | "more" | "less" | "hide" | "unhide";
+      key?: string;
+      keys?: string[];
+      signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {
       figure: string;
@@ -707,11 +731,36 @@ export interface components {
       x_labels: string[];
       y_labels: string[];
     };
+    Highlight: {
+      after?: string;
+      before?: string;
+      boxes?: number[];
+      color: string;
+      id: string;
+      lost?: string;
+      outline: ((number | null)[])[];
+      page: number;
+      rect: number[];
+      rotation?: number;
+      side: "original" | "translated";
+      stroke?: number[];
+      text?: string;
+      version: string;
+      width?: number;
+    };
+    HighlightsChange: {
+      drop?: string[];
+      put?: components["schemas"]["Highlight"][];
+    };
+    HighlightsResponse: {
+      highlights: components["schemas"]["Highlight"][];
+    };
     InsightBatchRequest: {
       action: "analyze" | "refresh" | "stop";
       tasks: string[];
     };
     InsightBrief: {
+      agent: string;
       error: string;
       finished_at: number | null;
       legacy: boolean;
@@ -721,7 +770,18 @@ export interface components {
       written: number;
     };
     InsightIndex: {
+      abreast: number;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
+    };
+    InsightKept: {
+      agent: string;
+      finished_at: number | null;
+      legacy: boolean;
+    };
+    InsightPace: {
+      first: number;
+      whole: number;
     };
     InsightReading: {
       abstract_only: boolean;
@@ -729,7 +789,9 @@ export interface components {
       dropped: number;
       error: string;
       finished_at: number | null;
+      first_at: number | null;
       followups: string[];
+      garbled: number;
       legacy: boolean;
       model: string;
       pages: number;
@@ -742,7 +804,8 @@ export interface components {
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
     InsightRequest: {
-      action: "analyze" | "refresh" | "ask" | "stop" | "stop_answer";
+      action: "analyze" | "refresh" | "restore" | "ask" | "stop" | "stop_answer";
+      finished_at?: number | null;
       question?: string;
     };
     InsightSection: {
@@ -752,8 +815,11 @@ export interface components {
     InsightState: {
       ahead: number;
       draft: components["schemas"]["InsightReading"] | null;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
+      previous: components["schemas"]["InsightKept"] | null;
       reading: components["schemas"]["InsightReading"] | null;
+      source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
     };
     Job: {
@@ -780,6 +846,11 @@ export interface components {
     KeptRefsResponse: {
       kept: Record<string, components["schemas"]["KeptRef"]>;
     };
+    LabelPlace: {
+      dest: string;
+      fraction: number;
+      page: number;
+    };
     LatexCutRequest: {
       gaps?: boolean;
       head?: string;
@@ -804,6 +875,11 @@ export interface components {
       task_id?: string | null;
       task_ids?: string[];
     };
+    LibraryChange: {
+      groups: components["schemas"]["LibraryGroup"][];
+      papers: Record<string, components["schemas"]["LibraryStanding"]>;
+      suggestions: Record<string, components["schemas"]["LibrarySuggestion"]> | null;
+    };
     LibraryGroup: {
       hue: number;
       id: string;
@@ -814,12 +890,16 @@ export interface components {
       abstract_original: string;
       decided: boolean;
       enriched: boolean;
-      finished: boolean;
       group_id: string | null;
       keywords: string[];
+      marked: boolean;
+      nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
       sections: components["schemas"]["LibrarySection"][];
+      short: string;
+      short_zh: string;
       suggestion: components["schemas"]["LibrarySuggestion"] | null;
       summary: string;
       takeaway: string;
@@ -833,12 +913,20 @@ export interface components {
     LibraryResponse: {
       groups: components["schemas"]["LibraryGroup"][];
       papers: Record<string, components["schemas"]["LibraryPaper"]>;
+      pending: number;
     };
     LibrarySection: {
       level: number;
       original: string;
       seq: number | null;
       title: string;
+    };
+    LibraryStanding: {
+      decided: boolean;
+      group_id: string | null;
+      marked: boolean;
+      place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
     };
     LibrarySuggestion: {
       group_id: string | null;
@@ -857,6 +945,7 @@ export interface components {
     LinesBlock: {
       cite: components["schemas"]["Cite"] | null;
       note: string;
+      omitted: number;
       series: components["schemas"]["LineSeries"][];
       title: string;
       type: "lines";
@@ -869,6 +958,7 @@ export interface components {
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
+      finder: boolean;
       ok: boolean;
       started_at: string;
       version: string;
@@ -940,11 +1030,14 @@ export interface components {
       key: string;
       likes: number | null;
       match: number;
+      nick: string;
       org: string;
       published: string;
       reasons: components["schemas"]["Reason"][];
       saved: boolean;
       seen: boolean;
+      short: string;
+      short_zh: string;
       stars: number | null;
       summary: string;
       task_id: string;
@@ -955,6 +1048,7 @@ export interface components {
     };
     PaperDetail: {
       links: Record<string, string>;
+      note: string;
       paper: components["schemas"]["PaperCard"];
       related: components["schemas"]["RelatedPaper"][];
     };
@@ -977,8 +1071,15 @@ export interface components {
     };
     PapersBlock: {
       items: components["schemas"]["PaperPick"][];
+      omitted: number;
       title: string;
       type: "papers";
+    };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
     };
     PassageLine: {
       height: number;
@@ -1076,6 +1177,7 @@ export interface components {
       documents: components["schemas"]["ReaderDocuments"];
       dual_url?: string;
       reading?: components["schemas"]["ReadingState"];
+      reflow?: boolean;
       sentmap_url?: string;
       seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
       view: "pdf" | "html" | "dom";
@@ -1092,11 +1194,19 @@ export interface components {
       original?: components["schemas"]["Pos"];
       translated?: components["schemas"]["Pos"];
     };
+    ReadingSpot: {
+      block: string;
+      fraction: number;
+      part: number;
+      seq?: number;
+    };
     ReadingState: {
       active?: "original" | "translated";
       document_version?: string;
-      mode?: "original" | "translated" | "split" | "guide";
+      mode?: "original" | "translated" | "split" | "reading" | "insight";
       positions?: components["schemas"]["ReadingPositions"];
+      seconds?: number;
+      spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;
       sync?: boolean;
       zoom?: string;
@@ -1111,6 +1221,7 @@ export interface components {
       arxivId?: string;
       doi?: string;
       key: string;
+      text?: string;
     };
     RefMeta: {
       arxivId?: string;
@@ -1123,6 +1234,7 @@ export interface components {
       year?: number;
     };
     RefsLookupRequest: {
+      asked?: boolean;
       refs: components["schemas"]["RefLookupItem"][];
     };
     RefsLookupResponse: {
@@ -1163,11 +1275,17 @@ export interface components {
       channel_id?: string;
       model?: string;
     };
+    Said: {
+      text: string;
+      why: "" | "page" | "absent" | "unit" | "sign" | "row";
+      written: string;
+    };
     SavedPapers: {
       papers: components["schemas"]["PaperCard"][];
     };
     ScatterBlock: {
       note: string;
+      omitted: number;
       points: components["schemas"]["ScatterPoint"][];
       title: string;
       type: "scatter";
@@ -1289,6 +1407,7 @@ export interface components {
     };
     StatsBlock: {
       items: components["schemas"]["Stat"][];
+      omitted: number;
       title: string;
       type: "stats";
     };
@@ -1300,6 +1419,7 @@ export interface components {
     };
     Story: {
       art: components["schemas"]["Art"];
+      beside: components["schemas"]["Beside"] | null;
       blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
       by: "local" | "agent";
       dek: string;
@@ -1309,10 +1429,12 @@ export interface components {
       minutes: number;
       papers: string[];
       title: string;
+      values: components["schemas"]["CoverValue"][];
     };
     TableBlock: {
       columns: components["schemas"]["TableColumn"][];
       note: string;
+      omitted: number;
       rows: components["schemas"]["TableRow"][];
       title: string;
       type: "table";
@@ -1368,6 +1490,7 @@ export interface components {
     };
     TaskEventFrame: components["schemas"]["SnapshotEventFrame"] | components["schemas"]["StageEventFrame"] | components["schemas"]["ChunkEventFrame"] | components["schemas"]["LogEventFrame"] | components["schemas"]["WarningEventFrame"] | components["schemas"]["ErrorEventFrame"] | components["schemas"]["DoneEventFrame"] | components["schemas"]["ResyncEventFrame"] | components["schemas"]["FixloopEventFrame"] | components["schemas"]["LogfixEventFrame"];
     TaskListItem: {
+      art: components["schemas"]["Art"];
       arxiv_id: string | null;
       counters: components["schemas"]["TaskCounters"];
       created_at: number;
@@ -1422,6 +1545,7 @@ export interface components {
       [key: string]: unknown;
     };
     TaskSnapshot: {
+      art: components["schemas"]["Art"];
       artifacts: Record<string, string>;
       arxiv_id?: string;
       counters: components["schemas"]["TaskCounters"];
@@ -1482,10 +1606,12 @@ export interface components {
       questions: string[];
       summary: string;
       trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
       weight: number;
     };
     TimelineBlock: {
       items: components["schemas"]["TimelineItem"][];
+      omitted: number;
       title: string;
       type: "timeline";
     };

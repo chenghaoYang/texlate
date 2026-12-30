@@ -13,6 +13,7 @@ import {
     Show,
     untrack,
 } from "solid-js";
+import { AnnotationEditorType } from "pdfjs-dist";
 
 import {
     capturePos,
@@ -41,8 +42,10 @@ import {
     type PdfPaneProps,
 } from "../pdf/pdfAnchors";
 import { usePdfCards } from "../pdf/pdfCards";
-import { DocInfo, FindBar, PdfSidebar } from "./PdfChrome";
+import { h } from "../pdf/strings";
+import FindBar from "./FindBar";
 import { t } from "../../i18n";
+import { toast } from "../../stores/toastStore";
 
 const clampViewportFrac = (v?: number): number =>
     v != null && Number.isFinite(v) ? Math.min(Math.max(v, 0.12), 0.78) : 0.18;
@@ -52,11 +55,9 @@ export default function PdfPane(props: PdfPaneProps) {
     let containerEl!: HTMLDivElement;
     let viewerEl!: HTMLDivElement;
     let findInput: HTMLInputElement | undefined;
-    let findBtn: HTMLButtonElement | undefined;
 
     const [session, setSession] = createSignal<PdfSession | null>(null);
     const [findOpen, setFindOpen] = createSignal(false);
-    const [infoOpen, setInfoOpen] = createSignal(false);
 
     const pdfDoc = (): PdfDocLike | null =>
         (session()?.document() ?? null) as unknown as PdfDocLike | null;
@@ -113,7 +114,6 @@ export default function PdfPane(props: PdfPaneProps) {
     };
 
     const openFind = (query?: string) => {
-        setInfoOpen(false);
         setFindOpen(true);
         props.onActivate?.();
         queueMicrotask(() => {
@@ -126,9 +126,10 @@ export default function PdfPane(props: PdfPaneProps) {
         });
     };
 
+    /** 焦点回到页面上，方向键和空格接着就能翻 */
     const closeFind = () => {
         setFindOpen(false);
-        findBtn?.focus();
+        containerEl.focus({ preventScroll: true });
     };
 
     let edSelected = false;
@@ -186,22 +187,22 @@ export default function PdfPane(props: PdfPaneProps) {
             return scrollTopFor(this, pos);
         },
         openFind,
+        goToDest: (dest) => void nav.goToDest(dest, "outline"),
+        annotate(on) {
+            session()?.setAnnotationEditorMode(
+                on ? AnnotationEditorType.HIGHLIGHT : AnnotationEditorType.NONE,
+            );
+        },
         escOpen: (l) =>
             l === "cite"
                 ? cards.card() != null || cards.ucard() != null
-                : l === "find"
-                  ? findOpen()
-                  : l === "info"
-                    ? infoOpen()
-                    : false,
+                : l === "find" && findOpen(),
         escClose: (l) => {
             if (l === "cite") {
                 cards.closeAll();
             } else if (l === "find") {
                 session()?.eventBus.dispatch("findbarclose", {});
                 closeFind();
-            } else if (l === "info") {
-                setInfoOpen(false);
             }
         },
         pdfjsState: () => ({
@@ -263,16 +264,24 @@ export default function PdfPane(props: PdfPaneProps) {
     };
 
     onMount(() => {
+        const kept = untrack(() => props.highlights);
         const s = createPdfSession({
             url: untrack(() => props.url),
             container: containerEl,
             viewerEl,
             scaleValue: () => props.scaleValue ?? "page-width",
+            active: () => props.active ?? true,
             onReady() {
                 invalidateGeom();
                 props.onReady?.(handle);
                 // Tier 1：仅扫当前视口页 ±2（打开 100 页仅扫 ≤5 页）
                 destIndex.scanWindow(s.pageNumber());
+            },
+            highlights: kept && {
+                ...kept,
+                side: untrack(() => props.side),
+                onLost: (count) =>
+                    toast.err(h.lost(count), { key: "highlights:lost" }),
             },
         });
         sentOverlay = createPdfSentOverlay(s);
@@ -294,15 +303,13 @@ export default function PdfPane(props: PdfPaneProps) {
         });
     });
 
-    // 纸面色板变化 → applyTheme（切回 "none" 时自动 detach Blender；首挂已按当前色板渲染，跳过冗余 2× 重绘）
+    // 纸色变了就重画；刚打开时已经按当时的纸色画好，不必再画一遍
     let prevPaletteKey: string | null = null;
     createEffect(() => {
         const s = session();
         if (!s || !s.loaded()) return;
         const th = currentPdfTheme();
-        const key = th
-            ? `${th.background}|${th.foreground}|${!!th.invertImages}`
-            : "";
+        const key = th ? `${th.background}|${th.foreground}` : "";
         if (prevPaletteKey === null) {
             prevPaletteKey = key;
             return;
@@ -413,13 +420,6 @@ export default function PdfPane(props: PdfPaneProps) {
         });
     });
 
-    // 文档信息面板打开时按需拉取文件大小，避免打开 PDF 即触发 getDownloadInfo
-    createEffect(() => {
-        if (infoOpen()) {
-            void session()?.ensureDownloadInfo();
-        }
-    });
-
     // 文档标题上报
     createEffect(() => {
         const title = session()?.meta().title;
@@ -441,30 +441,16 @@ export default function PdfPane(props: PdfPaneProps) {
             data-side={props.side}
             onPointerDown={() => props.onActivate?.()}
         >
-            <PdfSidebar
-                session={session}
-                onOpenFind={openFind}
-                findBtnRef={(el) => (findBtn = el)}
-                onToggleInfo={() =>
-                    setInfoOpen((v) => {
-                        const next = !v;
-                        if (next && findOpen()) {
-                            session()?.eventBus.dispatch("findbarclose", {});
-                            setFindOpen(false);
-                        }
-                        return next;
-                    })
-                }
-                onOutlineJump={(dest) => void nav.goToDest(dest, "outline")}
-                annotName={props.annotName}
-            />
             <div class="pane-body">
                 {/* pdfjs-dist@6.3 硬约束 DOM 壳：pdf-stage(relative) → pdf-container(absolute;inset:0;overflow:auto) → .pdfViewer */}
                 <div class="pdf-stage">
+                    {/* 不继承界面的语言：PDF.js 不按语言量每行字有多宽，跟着中文界面排会宽出 5–8%，
+                        选中的字和指针底下的对不上。文件写明了语言时，PDF.js 标在 .pdfViewer 上 */}
                     <div
                         ref={(el) => (containerEl = el)}
                         class="pdf-container"
                         tabindex="0"
+                        lang=""
                     >
                         <div ref={(el) => (viewerEl = el)} class="pdfViewer" />
                     </div>
@@ -483,6 +469,10 @@ export default function PdfPane(props: PdfPaneProps) {
                                     return en
                                         ? props.citeMeta?.(en.key)
                                         : undefined;
+                                }}
+                                lookUp={() => {
+                                    const en = c().entry;
+                                    return en && props.citeLookUp?.(en);
                                 }}
                                 loading={c().loading}
                                 notFound={c().notFound}
@@ -569,15 +559,6 @@ export default function PdfPane(props: PdfPaneProps) {
                     inputRef={(el) => (findInput = el)}
                     onClose={closeFind}
                 />
-                <Show when={infoOpen() && session()}>
-                    {(s) => (
-                        <DocInfo
-                            meta={s().meta()}
-                            numPages={s().numPages()}
-                            onClose={() => setInfoOpen(false)}
-                        />
-                    )}
-                </Show>
                 <Show when={!session()?.loaded() && !session()?.error()}>
                     <div class="pane-veil">
                         <div

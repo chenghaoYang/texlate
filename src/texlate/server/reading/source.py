@@ -1,4 +1,4 @@
-r"""论文源码的线性视图：``\input`` 的文件就地展开，每个字符都能回到原文件。
+r"""论文源码的线性视图：``\input`` 与代码文件就地展开，每个字符都能回到原文件。
 
 译块在库里只有「文件 + 偏移」，并按文件名排列；正文顺序、插图位置和公式都要回到
 源码才能还原。``PaperSource`` 把整篇源码接成一段文本，提供两种坐标的互换，
@@ -9,29 +9,29 @@ r"""论文源码的线性视图：``\input`` 的文件就地展开，每个字�
 
 from __future__ import annotations
 
+import errno
 import re
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.encoding import decode_tex
+from texlate.core.fs import UnreadableError
 from texlate.core.texscan import (
     BEGIN_DOC_RX,
     END_DOC_RX,
     VERBATIM_ENVS,
     mask_tex,
 )
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    strip_brace_comments,
-    ws_skip,
-)
+from texlate.latex.chars import strip_brace_comments, ws_skip
 from texlate.latex.flatten import read_input_blob, resolve_input
 from texlate.latex.tables import MAX_INPUTS, strip_fname_quotes
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import LITERAL
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import (
+    NUMBER_FORMAT,
     Macro,
     argument_spans,
     definition_spans,
@@ -39,31 +39,51 @@ from texlate.server.reading.macros import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 #: 全文字符上限。正常论文不到 1 MB，超过即停止展开，避免自我膨胀的源码耗尽内存。
 MAX_CHARS: Final = 12 << 20
 
+#: 把一个文件原样印出来的命令 → 放它的代码环境；最后一个参数是文件名。
+_PRINTS: Final = {
+    "lstinputlisting": "lstlisting",
+    "inputminted": "minted",
+    "verbatiminput": "verbatim",
+    "VerbatimInput": "Verbatim",
+}
 _INPUT = re.compile(
     r"\\(input|include|@input|subfile|includestandalone|import|subimport"
-    r"|InputIfFileExists)(?![A-Za-z@])"
+    rf"|InputIfFileExists|{'|'.join(_PRINTS)})(?![A-Za-z@])"
 )
+#: 只印其中几行时的设置。
+_LINE_RANGE = re.compile(r"\b(first|last)line\s*=\s*\{?(\d{1,9})")
 _BARE_NAME = re.compile(r"[A-Za-z0-9._/+-]+")
 _VERBATIM_BEGIN = re.compile(
     rf"\\begin\s*\{{({'|'.join(map(re.escape, sorted(VERBATIM_ENVS)))})\}}"
 )
 #: 命令定义里出现这些写法，就说明它藏着版面结构。
 _STRUCTURE = re.compile(
-    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption"
+    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption|label"
     r"|(?:ref)?stepcounter)(?![A-Za-z@])"
 )
-#: 定义里给自己的计数器加一，例如带编号的「发现 1」。
-_STEP = re.compile(r"\\(?:ref)?stepcounter\s*\{([A-Za-z]+)\}")
+#: 改后面的编号的写法，从用到命令的地方起生效。
+_NUMBERING = re.compile(
+    r"\\(?:setcounter|addtocounter|numberwithin|counterwith(?:in|out)|@addtoreset"
+    r"|@removefromreset|appendix)(?![A-Za-z@])"
+    rf"|\\(?:renewcommand\*?|def|gdef)\s*\{{?\s*{NUMBER_FORMAT}"
+)
+#: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
+_LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")
 _PACKAGE = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
 _TWO_COLUMN = re.compile(r"\\twocolumn\s*\[")
 #: 命令互相嵌套的最大层数。
 _NESTING: Final = 4
 _LINE_END = re.compile(r"[ \t]*\n")
+_SHOWN: Final = "论文源文件"
+#: 没有这个文件，或它不是一份 TeX，跳过就好；出别的错时文件在，只是一时读不出来
+_ABSENT: Final = frozenset(
+    {errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.EINVAL, errno.ENAMETOOLONG}
+)
 _END_INPUT = re.compile(r"\\endinput(?![A-Za-z@])")
 #: 只有这些条件式以 ``\fi`` 收尾；``\ifthenelse``、``\ifstrempty`` 等带花括号参数的不在内。
 _IF_PRIMITIVES: Final = (
@@ -75,7 +95,7 @@ _IF_PRIMITIVES: Final = (
 
 @dataclass(frozen=True, slots=True)
 class _Run:
-    """线性文本里连续取自同一文件的一段；``inserted`` 是命令展开后补进来的文字。"""
+    """线性文本里连续取自同一文件的一段；``inserted`` 是补进来的，见 ``inserted``。"""
 
     start: int
     file: str
@@ -104,16 +124,15 @@ class PaperSource:
     packages: str
     _runs: list[_Run]
     _by_file: dict[str, list[_Run]] = field(init=False)
-    #: 论文自己的计数器 → 正文里每次加一的位置。
-    _steps: dict[str, list[int]] = field(init=False)
+    #: 论文里的定义所占的区间，先后排列，互不重叠。
+    _definitions: list[tuple[int, int]] = field(init=False)
 
     def __post_init__(self) -> None:
-        """按文件归拢区段，供坐标换算；记下计数器在哪里加一。"""
-        self._by_file, self._steps = {}, {}
+        """按文件归拢区段，供坐标换算；记下定义在哪里。"""
+        self._by_file = {}
+        self._definitions = definition_spans(self.view)
         for run in self._runs:
             self._by_file.setdefault(run.file, []).append(run)
-        for match in _STEP.finditer(self.view, self.body, self.end):
-            self._steps.setdefault(match[1], []).append(match.start())
 
     def locate(self, file: str, offset: int) -> int | None:
         """文件内偏移 → 线性位置；文件未被主文件引用时为 ``None``。"""
@@ -143,11 +162,23 @@ class PaperSource:
         run = self._runs[max(0, bisect_right(self._runs, pos, key=_start) - 1)]
         return run.file, run.offset + (0 if run.inserted else pos - run.start)
 
-    def counts(self, pos: int) -> dict[str, str]:
-        """论文自己的计数器到 ``pos`` 之前的取值，例如第几条「发现」。"""
-        return {
-            name: str(bisect_left(steps, pos)) for name, steps in self._steps.items()
-        }
+    def inserted(self, pos: int) -> bool:
+        """``pos`` 处的文字是不是补进来的：命令展开的内容，或者从别的文件读来的代码。"""
+        return self._runs[
+            max(0, bisect_right(self._runs, pos, key=_start) - 1)
+        ].inserted
+
+    def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
+        """从这一段里开始的定义；它们没有可见内容。"""
+        first, last = (
+            bisect_left(self._definitions, at, key=_first) for at in (start, end)
+        )
+        return self._definitions[first:last]
+
+    def defined(self, pos: int) -> bool:
+        """``pos`` 是不是在一条定义里面，那里写的要等用到时才算；开头的命令不算在里面。"""
+        index = bisect_left(self._definitions, pos, key=_first)
+        return index > 0 and pos < self._definitions[index - 1][1]
 
     @property
     def files(self) -> set[str]:
@@ -157,6 +188,10 @@ class PaperSource:
 
 def _start(run: _Run) -> int:
     return run.start
+
+
+def _first(span: tuple[int, int]) -> int:
+    return span[0]
 
 
 class _Loader:
@@ -173,9 +208,9 @@ class _Loader:
 
     def add(self, path: Path, stack: tuple[Path, ...], *, shell: bool) -> None:
         """追加一个文件；``shell`` 表示它自带文档外壳，只取正文部分。"""
-        try:
-            text = decode_tex(read_input_blob(str(path)))
-        except OSError:
+        check()
+        text = _read(path)
+        if text is None:
             return
         shown = _show_inline_literals(text, mask_tex(text, keep_verbatim=True))
         view = _show_verbatim_edges(text, mask_tex(text), shown)
@@ -190,13 +225,51 @@ class _Loader:
             stop = end.start()
         file = path.relative_to(self.root).as_posix()
         pos = start
-        for at, after, target, own_shell in self._inputs(text, view, start, stop, path):
-            if target in stack or target == path or len(stack) >= MAX_INPUTS:
+        for command, after, target in self._inputs(text, view, start, stop, path):
+            printed = command[1] in _PRINTS
+            looped = target in stack or target == path or len(stack) >= MAX_INPUTS
+            if looped and not printed:
                 continue
-            self._push(file, layers, pos, at)
-            self.add(target, (*stack, path), shell=own_shell)
+            self._push(file, layers, pos, command.start())
+            if printed:
+                self._print(file, layers, command, after, target)
+            else:
+                shell = command[1] in {"subfile", "includestandalone"}
+                self.add(target, (*stack, path), shell=shell)
             pos = after
         self._push(file, layers, pos, stop)
+
+    def _print(
+        self,
+        file: str,
+        layers: tuple[str, str, str],
+        command: re.Match[str],
+        after: int,
+        target: Path,
+    ) -> None:
+        r"""把 ``\lstinputlisting[选项]{文件}`` 换成装着那个文件的代码环境，选项留在原处。"""
+        check()
+        if self.size >= MAX_CHARS:
+            return
+        name = layers[0].rfind("{", command.end(), after)
+        chosen = dict(_LINE_RANGE.findall(layers[0], command.end(), name))
+        first, last = (int(chosen.get(key, 0)) for key in ("first", "last"))
+        lines = (_read(target) or "").splitlines()[max(first - 1, 0) : last or None]
+        env, at = _PRINTS[command[1]], command.start()
+        self._insert(file, at, f"\\begin{{{env}}}")
+        self._push(file, layers, command.end(), name)
+        hidden = "\n".join(" " * len(line) for line in lines)
+        self._insert(file, at, "\n".join(lines), hidden)
+        self._insert(file, at, f"\n\\end{{{env}}}")
+
+    def _insert(self, file: str, at: int, text: str, view: str | None = None) -> None:
+        """补进一段文字，算在 ``at`` 处；``view`` 是遮掉内容以后的样子。"""
+        text = text[: MAX_CHARS - self.size]
+        self.runs.append(_Run(self.size, file, at, len(text), inserted=True))
+        self.texts.append(text)
+        self.shown.append(text)
+        self.views.append(text if view is None else view[: len(text)])
+        self.size += len(text)
 
     def _push(
         self, file: str, layers: tuple[str, str, str], start: int, stop: int
@@ -213,8 +286,8 @@ class _Loader:
 
     def _inputs(
         self, text: str, view: str, start: int, stop: int, path: Path
-    ) -> Iterator[tuple[int, int, Path, bool]]:
-        """依次给出可展开的引用：命令起点、终点、目标文件、是否自带文档外壳。"""
+    ) -> Iterator[tuple[re.Match[str], int, Path]]:
+        """依次给出可展开的引用：命令、它的终点、目标文件。"""
         pos = start
         while match := _INPUT.search(view, pos, stop):
             pos = match.end()
@@ -231,20 +304,26 @@ class _Loader:
             if not target.is_relative_to(self.root):
                 continue
             pos = after
-            yield (
-                match.start(),
-                after,
-                target,
-                match[1] in {"subfile", "includestandalone"},
-            )
+            yield match, after, target
+
+
+def _read(path: Path) -> str | None:
+    """文件里的文字；没有这个文件时为 ``None``，一时读不出来时抛 ``UnreadableError``。"""
+    try:
+        return decode_tex(read_input_blob(str(path)))
+    except OSError as error:
+        if error.errno in _ABSENT:
+            return None
+        raise UnreadableError(_SHOWN) from error
 
 
 def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
     """读取文件名实参，返回（文件名，实参之后的位置）；计算得到的文件名不展开。"""
     pos = ws_skip(text, pos)
-    if command == "includestandalone" and text[pos : pos + 1] == "[":
-        close = text.find("]", pos)
-        pos = ws_skip(text, close + 1) if close > 0 else pos
+    if command == "includestandalone" or command in _PRINTS:
+        pos = ws_skip(text, match_bracket(text, pos) or pos)
+    if command == "inputminted":  # 文件名前面是语言
+        pos = ws_skip(text, match_brace(text, pos) or pos)
     if text[pos : pos + 1] != "{":
         bare = _BARE_NAME.match(text, pos)
         if bare is None or command not in {"input", "@input"}:
@@ -266,12 +345,16 @@ def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
 
 
 def _comment_ends(text: str, shown: str) -> list[tuple[int, int]]:
-    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。"""
+    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。
+
+    下一行真是空行时留着：段落在那里结束，两个换行都在才认得出来。
+    """
     ends: list[tuple[int, int]] = []
     start = 0
     while (stop := text.find("\n", start)) >= 0:
         last = start + len(text[start:stop].rstrip()) - 1
-        if last >= start and text[last] != shown[last]:
+        commented = last >= start and text[last] != shown[last]
+        if commented and not _LINE_END.match(text, stop + 1):
             ends.append((stop, stop + 1))
         start = stop + 1
     return ends
@@ -299,9 +382,9 @@ def _show_verbatim_edges(text: str, view: str, shown: str) -> str:
         close = text.find(f"\\end{{{match[1]}}}", match.end())
         if close < 0:
             break
-        inner = match.end()
-        if text[inner : inner + 1] == "[":
-            inner = match_bracket(text, inner) or inner
+        inner = match_bracket(text, match.end()) or match.end()
+        if match[1].startswith("minted"):  # 选项后面还有语言
+            inner = match_brace(text, inner) or inner
         end = close + len(match[1]) + 6
         parts += (view[pos : match.start()], text[match.start() : inner])
         parts += (view[inner:close], text[close:end])
@@ -387,6 +470,33 @@ def _blanked(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join((*parts, text[pos:]))
 
 
+#: 拼成新文本的一段：原文本里的区间，或者新插入的文字和它算在原文本的哪个位置。
+type _Piece = tuple[int, int] | tuple[str, int]
+
+
+def _length(piece: _Piece) -> int:
+    first, second = piece
+    return len(first) if isinstance(first, str) else second - first
+
+
+def _filled(
+    macro: Macro, spans: Sequence[tuple[int, int] | None], at: int
+) -> list[_Piece]:
+    """``at`` 处的一次调用展开成哪些段。
+
+    补进来的文字算在它前面那个参数的末尾：译块常常只含命令的前半截。
+    """
+    out: list[_Piece] = []
+    for part in re.split(r"(#[1-9])", macro.body):
+        if not re.fullmatch(r"#[1-9]", part):
+            out.append((part, at))
+        elif int(part[1]) <= len(spans):
+            given = spans[int(part[1]) - 1]
+            out.append(given or (macro.default or "", at))
+            at = max(at, given[1]) if given else at
+    return out
+
+
 class _Structure:
     r"""就地展开藏着版面结构的自定义命令，例如 ``\be`` 与 ``\ee``、包着引文的 ``\myquote``。
 
@@ -400,44 +510,48 @@ class _Structure:
 
     def expand(self) -> tuple[tuple[str, ...], list[_Run]]:
         """返回展开后的各层文本与区段；多层嵌套的命令逐层展开。"""
-        macros = _structural(read_macros(self.layers[-1]))
-        if macros:
-            names = "|".join(map(re.escape, macros))
-            calls = re.compile(rf"\\({names})(?![A-Za-z@])")
-            for _ in range(_NESTING):
-                if not self._pass(calls, macros):
-                    break
+        macros = read_macros(self.layers[-1])
+        structural = _structural(macros)
+        for _ in range(_NESTING):
+            if not self._pass(structural):
+                break
+        self._pass(_labelling(macros), keep=True)
         return self.layers, self.runs
 
-    def _pass(self, calls: re.Pattern[str], macros: dict[str, Macro]) -> bool:
+    def _pass(self, macros: dict[str, Macro], *, keep: bool = False) -> bool:
+        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。
+
+        ``keep`` 时调用也留着，展开的内容补在它前面。
+        """
+        if not macros:
+            return False
+        calls = re.compile(rf"\\({'|'.join(map(re.escape, macros))})(?![A-Za-z@])")
         view = self.layers[-1]
-        pieces: list[tuple[int, int] | tuple[str, int]] = []
+        pieces: list[_Piece] = []
         definitions = definition_spans(view)
-        pos = 0
+        pos, size = 0, len(view)
         for match in calls.finditer(view, self.body):
+            check()
             macro = macros[match[1]]
             found = argument_spans(view, match.end(), macro)
             defining = any(a <= match.start() < b for a, b in definitions)
             if match.start() < pos or found is None or defining:
                 continue
             spans, end = found
-            pieces.append((pos, match.start()))
-            # 补进来的文字算在它前面那个参数的末尾：译块常常只含命令的前半截
-            at = match.start()
-            for part in re.split(r"(#[1-9])", macro.body):
-                if not re.fullmatch(r"#[1-9]", part):
-                    pieces.append((part, at))
-                elif int(part[1]) <= len(spans):
-                    given = spans[int(part[1]) - 1]
-                    pieces.append(given or (macro.default or "", at))
-                    at = max(at, given[1]) if given else at
+            filled = _filled(macro, spans, match.start())
+            if keep:
+                filled.append((match.start(), end))
+            size += sum(map(_length, filled)) - (end - match.start())
+            if size > MAX_CHARS:
+                break
+            pieces += [(pos, match.start()), *filled]
             pos = end
         if not pieces:
             return False
         self._assemble([*pieces, (pos, len(view))])
         return True
 
-    def _assemble(self, pieces: list[tuple[int, int] | tuple[str, int]]) -> None:
+    def _assemble(self, pieces: list[_Piece]) -> None:
         """按顺序拼接：区间取自原文本，字符串是新插入的文字。"""
         parts: list[list[str]] = [[] for _ in self.layers]
         runs: list[_Run] = []
@@ -494,9 +608,13 @@ def _spanning(view: str) -> list[tuple[int, int]]:
 
 
 def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
-    """直接或经由别的命令藏着版面结构的命令。"""
+    """直接或经由别的命令藏着版面结构，或者改了编号的命令。"""
     usable = {n: m for n, m in macros.items() if m.simple and "@" not in n}
-    found = {n: m for n, m in usable.items() if _STRUCTURE.search(m.body)}
+    found = {
+        name: macro
+        for name, macro in usable.items()
+        if _STRUCTURE.search(macro.body) or _NUMBERING.search(macro.body)
+    }
     for _ in range(_NESTING):
         calls = re.compile(rf"\\(?:{'|'.join(map(re.escape, found))})(?![A-Za-z@])")
         more = {n: m for n, m in usable.items() if found and calls.search(m.body)}
@@ -504,6 +622,19 @@ def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
             break
         found |= more
     return found
+
+
+def _labelling(macros: dict[str, Macro]) -> dict[str, Macro]:
+    """带条件、展开不了的命令里写着标签的那些，内容换成只有标签，引用才找得到。
+
+    还藏着题注等结构的不算：不知道标签指向什么，与其写错编号不如写问号。
+    """
+    found = {
+        name: replace(macro, body="".join(_LABELLING.findall(macro.body)))
+        for name, macro in macros.items()
+        if not macro.simple and not _STRUCTURE.search(macro.body.replace(r"\label", ""))
+    }
+    return {name: macro for name, macro in found.items() if macro.body}
 
 
 def load_source(root: Path, main: str) -> PaperSource | None:

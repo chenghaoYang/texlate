@@ -252,8 +252,8 @@ describe("结果写给人看", () => {
             'HTTP 404: {"error":{"message":"no such model: x"}}',
             "服务里没有这个模型，检查它的名称。服务的回答：no such model: x",
         ],
-        ["http_error", "HTTP 400: {}", "服务拒绝了请求（HTTP 400）。"],
-        ["http_error", "HTTP 503: <html>", "服务出错了（HTTP 503）。"],
+        ["http_error", "HTTP 400: {}", "服务拒绝了请求（HTTP\u00a0400）。"],
+        ["http_error", "HTTP 503: <html>", "服务出错了（HTTP\u00a0503）。"],
     ] as const)("%s %s", (verdict, detail, text) => {
         expect(why({ verdict, detail })).toBe(text);
     });

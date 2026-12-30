@@ -2,11 +2,15 @@
 // 论文库页：清单、搜索与筛选、选中与键盘、删除与找回、分组建议。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { closePeek, peek, savedPapers } from "../explore/papers";
+import { closePeek, peek } from "../explore/papers";
 import { PAGE_KEYS } from "../shell/pageKeys";
+import Tasks from "../pages/Tasks";
+import { taskStore } from "../stores/tasks";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
+import { singleKeys } from "../ui/keys";
 import { unbound, unlisted } from "./_keys";
+import { mountToBody, unmountLast } from "./helpers";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -27,7 +31,6 @@ import {
     text,
     type,
 } from "./_librarypage";
-import { card } from "./_papers";
 import { flush } from "./_taskkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -38,10 +41,11 @@ afterEach(() => {
 
 const at = (minute: number) => 1_700_000_000 + minute * 60;
 const reading = (section = "方法", fraction = 0.4) => ({
+    reading: "reading" as const,
     pages: 20,
     place: { page: 8, fraction, section },
 });
-const search = ".lib-search input";
+const search = ".ui-search input";
 const chip = (name: string) => choose(name, $$(".lib-chips")[0]);
 const chips = () => $$(".lib-chip").map(text);
 /** 描着焦点环的那一篇 */
@@ -77,11 +81,63 @@ describe("清单", () => {
             },
         });
         expect(listed()).toEqual(["a", "c"]);
-        expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
-            "2个译本",
-        );
+        expect(item("a").getAttribute("aria-label")).toContain("2个译本");
         doubleClick(item("a"));
         expect(here()).toEqual({ page: "reader", taskId: "a" });
+    });
+
+    it("封面和列表都只写发表年月与页数，要留意的状态写在前面", async () => {
+        await openLibrary({
+            tasks: {
+                upload: { kind: "upload_tex", paper: { pages: 1 } },
+                partly: {
+                    kind: "upload_pdf",
+                    status: "partial",
+                    paper: { pages: 27 },
+                },
+                begun: {
+                    arxiv_id: "2603.00001",
+                    paper: { ...reading(""), pages: 24 },
+                },
+                running: {
+                    arxiv_id: "2610.00001",
+                    status: "translating",
+                    progress: 40,
+                },
+                waiting: { arxiv_id: "2610.00002", status: "queued" },
+                broken: {
+                    arxiv_id: "2508.00001",
+                    status: "fault",
+                    published_rev: 0,
+                },
+            },
+        });
+        const notes = () =>
+            Object.fromEntries(
+                listed().map((id) => [
+                    id,
+                    text(item(id!).querySelector(".lib-cover-note > span")),
+                ]),
+            );
+        expect(notes()).toEqual({
+            upload: "1页",
+            partly: "部分译文 · 27页",
+            begun: "2026年3月 · 24页",
+            running: "正在翻译40% · 2026年10月",
+            waiting: "2026年10月",
+            broken: "翻译失败 · 2025年8月",
+        });
+
+        await choose("列表");
+        const cells = (id: string) =>
+            [".lib-row-date", ".lib-row-pages", ".lib-row-state"].map((css) =>
+                text(item(id).querySelector(css)),
+            );
+        expect(cells("upload")).toEqual(["", "1页", ""]);
+        expect(cells("partly")).toEqual(["", "27页", "部分译文"]);
+        expect(cells("begun")).toEqual(["2026.03", "24页", ""]);
+        expect(cells("running")).toEqual(["2026.10", "", "正在翻译40%"]);
+        expect(cells("waiting")).toEqual(["2026.10", "", "排队中"]);
     });
 
     it("引擎名与模型名不出现在清单里，简介里才有", async () => {
@@ -119,7 +175,7 @@ describe("清单", () => {
         );
         item("a").querySelector<HTMLElement>("[data-menu]")!.click();
         expect(menu()).toEqual(
-            expect.arrayContaining(["查看原因", "再翻译一次", "换个排版引擎…"]),
+            expect.arrayContaining(["查看原因", "接着翻译", "换个排版引擎…"]),
         );
         expect(menu()).not.toContain("标为已读");
     });
@@ -129,7 +185,7 @@ describe("清单", () => {
         const usual = [
             ["打开", "速览", "AI精读", "就这篇提问"],
             ["稍后读", "标为已读"],
-            ["移到分组…", "复制链接"],
+            ["移到分组…", "复制链接", "复制引用", "在访达中显示"],
             ["删除"],
         ];
         rightClick("a");
@@ -141,6 +197,25 @@ describe("清单", () => {
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
     });
+
+    it("上传的文件没有链接也没有引用，一起选中时不算在内", async () => {
+        await openLibrary({
+            tasks: {
+                a: { arxiv_id: "2612.00001" },
+                b: { arxiv_id: "2612.00002" },
+                mine: { kind: "upload_pdf" },
+            },
+        });
+        rightClick("mine");
+        expect(menuGroups()[2]).toEqual(["移到分组…", "在访达中显示"]);
+        for (const id of ["a", "b"]) click(id, { metaKey: true });
+        rightClick("a");
+        expect(menuGroups()[2]).toEqual([
+            "移到分组…",
+            "复制2个链接",
+            "复制2篇的引用",
+        ]);
+    });
 });
 
 describe("继续阅读", () => {
@@ -151,7 +226,7 @@ describe("继续阅读", () => {
                 b: { last_read_at: at(9), paper: reading("实验结果") },
                 done: {
                     last_read_at: at(8),
-                    paper: { ...reading(), finished: true },
+                    paper: { ...reading(), reading: "finished" },
                 },
                 never: {},
             },
@@ -173,9 +248,42 @@ describe("继续阅读", () => {
         });
         const notes = $$(".lib-again > span:last-child").map(text);
         expect(notes).toEqual(["实验结果", "第8页"]);
-        expect(text(item("b").querySelector(".lib-cover-note > span"))).toBe(
-            "实验结果",
-        );
+    });
+
+    it("打开看了一眼的也列在这里，在清单里仍算未读", async () => {
+        await openLibrary({
+            tasks: {
+                begun: { last_read_at: at(1), paper: reading("引言") },
+                peeped: { last_read_at: at(9), paper: { reading: "glanced" } },
+                never: { paper: { reading: "unopened" } },
+            },
+        });
+        expect(text(document.querySelector(".lib-hero"))).toContain("第1页");
+        expect(document.querySelectorAll(".lib-again")).toHaveLength(1);
+        expect(chips()).toEqual(["在读1", "未读2"]);
+        await chip("未读2");
+        expect([...listed()].sort()).toEqual(["never", "peeped"]);
+    });
+
+    it("读了一阵回来，读到哪里跟着变", async () => {
+        const { data, read } = await openLibrary({
+            tasks: { a: { last_read_at: at(1), paper: reading("引言") } },
+        });
+        const hero = () => text(document.querySelector(".lib-hero"));
+        const comeBack = async () => {
+            unmountLast();
+            mountToBody(() => <Tasks />);
+            await flush();
+        };
+        read.mockClear();
+        await comeBack();
+        expect(read).not.toHaveBeenCalled();
+        // 阅读页打开时记下时间，离开之前把位置存好
+        taskStore.patch("a", { last_read_at: Date.now() / 1000 + 1 });
+        data.papers.a.place = reading("实验结果").place;
+        await comeBack();
+        expect(read).toHaveBeenCalledOnce();
+        expect(hero()).toContain("实验结果");
     });
 
     it("没有在读的就不出现，筛选时也让出位置", async () => {
@@ -275,6 +383,14 @@ describe("搜索与筛选", () => {
         expect($$('.lib-chip[aria-pressed="true"]')).toHaveLength(0);
     });
 
+    it("输完马上回车，搜索词当场记进地址，读完一篇退回来还在", async () => {
+        await openLibrary({ tasks });
+        await type(search, "投机");
+        expect(here()).not.toMatchObject({ query: "投机" });
+        press("Enter");
+        expect(here()).toMatchObject({ page: "tasks", query: "投机" });
+    });
+
     it("Esc 先清空搜索，再回到清单", async () => {
         await openLibrary({ tasks });
         press("f", { metaKey: true });
@@ -342,6 +458,17 @@ describe("选中与键盘", () => {
         expect(picked()).toHaveLength(4);
     });
 
+    it("关掉单字母快捷键之后，X 也不起作用", async () => {
+        await openLibrary({ tasks: four });
+        singleKeys.set("off");
+        click("a");
+        press("x");
+        expect(picked()).toEqual(["a"]);
+        singleKeys.set("on");
+        press("x");
+        expect(picked()).toEqual([]);
+    });
+
     it("选中两篇以上出现操作条，一篇时不打扰", async () => {
         await openLibrary({ tasks: four });
         click("a");
@@ -393,35 +520,28 @@ describe("选中与键盘", () => {
     });
 
     it("S 加入稍后读，E 标为已读，都能撤销", async () => {
-        const { data } = await openLibrary({
+        const { data, saved } = await openLibrary({
             tasks: { a: { paper: reading() }, b: {} },
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:a", { saved: true })] });
         click("a");
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:a",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:a"]);
         expect(lastToast()).toBe("《A》加入稍后读");
         rightClick("a");
         expect(menuGroups()[1]).toContain("移出稍后读");
         press("Escape");
         press("e");
         await flush();
-        expect(data.papers.a.finished).toBe(true);
+        expect(data.papers.a.reading).toBe("finished");
         undo();
         await flush();
-        expect(data.papers.a.finished).toBe(false);
+        expect(data.papers.a.reading).toBe("reading");
         expect(data.papers.a.place?.section).toBe("方法");
-        expect(savedPapers().map(({ key }) => key)).toEqual(["task:a"]);
-        feedback.mockResolvedValue({ papers: [] });
+        expect(saved()).toEqual(["task:a"]);
         undo();
         await flush();
-        expect(savedPapers()).toEqual([]);
+        expect(saved()).toEqual([]);
     });
 
     it("G 打开分组名单，所在的组打着勾，选一个就移过去", async () => {
@@ -449,13 +569,10 @@ describe("选中与键盘", () => {
     });
 
     it("一篇没选时，空格、S、E、G 和删除作用于描着边的当前项", async () => {
-        const { data, trashed } = await openLibrary({
+        const { data, saved, trashed } = await openLibrary({
             groups: [group("g1", "视频理解")],
             tasks: four,
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:b", { saved: true })] });
         click("b");
         press("Escape");
         expect(picked()).toEqual([]);
@@ -466,13 +583,10 @@ describe("选中与键盘", () => {
         closePeek();
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:b",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:b"]);
         press("e");
         await flush();
-        expect(data.papers.b.finished).toBe(true);
+        expect(data.papers.b.reading).toBe("finished");
         press("g");
         (await palette()!.at!.children!())[0].run();
         closePalette();
@@ -547,7 +661,7 @@ describe("删除", () => {
         await flush();
         expect([...trashed].sort()).toEqual(["a", "a2"]);
         expect(listed()).toEqual(["b"]);
-        expect(lastToast()).toContain("三十天内可以找回");
+        expect(lastToast()).toBe("《A2》移到「最近删除」");
         undo();
         await vi.waitFor(() => expect(listed()).toEqual(["b", "a"]));
         expect(trashed.size).toBe(0);
@@ -578,6 +692,25 @@ describe("删除", () => {
             text(el).startsWith("删除"),
         );
         expect(remove?.disabled).toBe(true);
+    });
+
+    it("选中的里面有正在翻译的，删掉其余几篇，数字按真正删掉的写", async () => {
+        const { trashed } = await openLibrary({
+            tasks: { a: {}, b: {}, c: {}, z: { status: "translating" } },
+        });
+        press("a", { metaKey: true });
+        expect(picked()).toHaveLength(4);
+        rightClick("a");
+        expect(menuGroups().at(-1)).toEqual(["删除3篇"]);
+        press("Escape");
+        list().focus();
+        press("Backspace", { metaKey: true });
+        await flush();
+        expect([...trashed].sort()).toEqual(["a", "b", "c"]);
+        expect(lastToast()).toBe("3篇移到「最近删除」");
+        press("Backspace", { metaKey: true });
+        await flush();
+        expect(lastToast()).toContain("先停止再删除");
     });
 
     it("一次删掉没有译成的几篇，只动它们", async () => {
@@ -673,11 +806,15 @@ describe("分组建议", () => {
 });
 
 describe("没有内容时", () => {
-    it("从来没有论文，指路去翻译或看今日", async () => {
+    it("从来没有论文，指路去翻译或看榜单", async () => {
         await openLibrary({ tasks: {} });
-        const empty = text($$(".ui-empty")[0]);
-        expect(empty).toContain("论文库还是空的");
-        expect(empty).toContain("翻译一篇论文");
+        const empty = $$(".today-plaque")[0];
+        expect(text(empty)).toContain("论文库还是空的");
+        const ways = [...empty.querySelectorAll("a")];
+        expect(ways.map((a) => [text(a), a.getAttribute("href")])).toEqual([
+            ["翻译一篇论文", "#/"],
+            ["看看榜单", "#/charts"],
+        ]);
     });
 
     it("空的分组说明怎么把论文放进来", async () => {

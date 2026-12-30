@@ -1,18 +1,26 @@
 // 搜索：边打边在地图上点亮命中的论文，方向也能搜到；↩ 飞过去。
 
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    createUniqueId,
+    For,
+    on,
+    Show,
+} from "solid-js";
 import Icon from "../../components/Icon";
 import { searchText, searchWords } from "../../library";
 import { composing } from "../../ui/keys";
 import Title from "../../ui/Title";
-import { byline } from "../papers";
 import type { Chart } from "./chart";
 import type { Choice, Model } from "./model";
-import { Mark, Swatch } from "./parts";
+import { beneath, Mark, Swatch } from "./parts";
 import { s } from "./strings";
 
-/** 列出最前面的几条，其余看地图 */
+/** 列出最前面的几条，其余看地图；方向再多，也给论文留着位置 */
 const SHOWN = 8;
+const ISLES = 3;
 
 export default function Finder(props: {
     chart: Chart;
@@ -32,19 +40,33 @@ export default function Finder(props: {
         const found = model.matches();
         if (!found) return [];
         const words = searchWords(model.query());
-        const isles = props.chart.isles.filter((isle) => {
-            const text = searchText([isle.name, ...isle.keywords].join(" "));
+        const says = (...texts: string[]): boolean => {
+            const text = searchText(texts.join(" "));
             return words.every((word) => text.includes(word));
-        });
+        };
+        /** 名字里就有这几个词的在前，看得出为什么列着它 */
+        const byName = <T,>(list: T[], named: (it: T) => boolean): T[] => [
+            ...list.filter(named),
+            ...list.filter((it) => !named(it)),
+        ];
+        const isles = byName(
+            props.chart.isles
+                .filter(({ name, keywords }) => says(name, ...keywords))
+                .sort((a, b) => b.papers.length - a.papers.length),
+            ({ name }) => says(name),
+        ).slice(0, Math.max(ISLES, SHOWN - found.length));
         return [
             ...isles.map((isle): Choice => ({ kind: "isle", isle })),
-            ...found.map((paper): Choice => ({
-                kind: "papers",
-                papers: [paper],
-            })),
+            ...byName(found, ({ title, short }) => says(title, short)).map(
+                (paper): Choice => ({ kind: "papers", papers: [paper] }),
+            ),
         ].slice(0, SHOWN);
     });
-    const listing = () => open() && !!model.matches();
+    const listing = createMemo(() => open() && !!model.matches());
+    // 走到过的那一篇在地图上亮着；候选收起时放下它
+    createEffect(
+        on(listing, (now) => now || model.setHover(undefined), { defer: true }),
+    );
 
     const type = (text: string) => {
         model.setQuery(text);
@@ -54,7 +76,6 @@ export default function Finder(props: {
     const pick = (choice: Choice | undefined) => {
         if (!choice) return;
         type("");
-        model.setHover(undefined);
         props.onPick(choice);
         props.onLeave();
     };
@@ -163,9 +184,7 @@ export default function Finder(props: {
                                                     />
                                                 </b>
                                                 <small>
-                                                    {byline(
-                                                        choice.papers[0].card,
-                                                    )}
+                                                    {beneath(choice.papers[0])}
                                                 </small>
                                             </span>
                                         </>

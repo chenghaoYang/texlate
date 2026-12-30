@@ -130,7 +130,7 @@ key 只留在它该在的地方。单次请求的 key 随任务留在内存里�
 
 ## 未配 key 的降级行为
 
-web 任务在没有任何可用 key 时建行即落 `needs_auth` 终态——界面上补一次 key 即可续跑，不会产出占位译文。`export` 命令行则相反：没配 key 自动回落 mock 干跑并在 stderr 提示，产出的占位译文只供链路自检；要让缺 key 直接报错，设 `TEXLATE_TRANSLATOR=gateway`。
+web 任务在没有任何可用 key 时建行即落 `needs_auth` 终态，不会产出占位译文。在设置里填好 key 后，点「接着译」或把同一篇重新贴一次都会接着这一条译，论文库里不会多出一条。模型和地址换成那时默认渠道的；提交时点名要的模型不换。`export` 命令行则相反：没配 key 自动回落 mock 干跑并在 stderr 提示，产出的占位译文只供链路自检；要让缺 key 直接报错，设 `TEXLATE_TRANSLATOR=gateway`。
 
 ## 断点续翻与缓存
 

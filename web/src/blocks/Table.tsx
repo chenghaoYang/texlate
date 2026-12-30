@@ -1,268 +1,191 @@
-// 对照表：三条横线，首列固定，每行最好的加粗。窄处改成一篇一段，不用横着找。
+// 对照表：首列固定，最好的加粗。列宽按内容分好，写得下就不滑动；很窄时改成一项一段。
 
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { TableBlock } from "../api/client";
-import { openPaper, peekPaper } from "../explore/papers";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
-import { copyImage, copyTable, type DataTable } from "./capture";
+import { copyImage, copyTable } from "./capture";
+import { Key, Notes, Omitted, Value } from "./Chart";
 import CiteChip from "./Cite";
-import { Notes } from "./Chart";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
-import { betterOf, readNumber, type Better } from "./numbers";
+import Heading from "./Heading";
+import PaperName from "./PaperName";
 import { Inline } from "./Rich";
+import {
+    aboutOf,
+    createSheet,
+    gridTable,
+    markOf,
+    type Column,
+    type Sheet,
+} from "./sheet";
 import { s } from "./strings";
 
-type Cell = TableBlock["rows"][number]["cells"][number];
-
-/** 除数字外只带单位或误差的格子才算数值，「2023 年提出」不算 */
-export const numeric = (text: string): number | undefined =>
-    /^[\s~≈<>≤≥+\-−–$¥]*\d[\d.,]*\s*(?:±\s*[\d.]+)?\s*[%‰×xX倍KMBTkGs]?[a-zA-Z/%·]*$/u.test(
-        text.trim(),
-    )
-        ? readNumber(text)
-        : undefined;
-
-function winner(cells: (Cell | undefined)[], better: Better): Set<number> {
-    const values = cells.map((cell) => numeric(cell?.text ?? ""));
-    const known = values.filter(
-        (value): value is number => value !== undefined,
-    );
-    if (!better || known.length < 2) return new Set();
-    const best = better === "higher" ? Math.max(...known) : Math.min(...known);
-    if (known.every((value) => value === best)) return new Set();
-    return new Set(values.flatMap((value, i) => (value === best ? [i] : [])));
-}
-
-/** 要加粗的格子，写成「行:列」。行名说得清好坏时按行比，否则看列名 */
-export function winners(block: TableBlock): Set<string> {
-    const out = new Set<string>();
-    block.rows.forEach((row, y) => {
-        for (const x of winner(row.cells, betterOf(row.label)))
-            out.add(`${y}:${x}`);
-    });
-    block.columns.forEach((column, x) => {
-        const cells = block.rows.map((row) => row.cells[x]);
-        for (const y of winner(cells, betterOf(column.label)))
-            out.add(`${y}:${x}`);
-    });
-    return out;
-}
-
-const MARKS = { yes: s.yes, partial: s.partial, no: s.no };
-
-function CellView(props: { cell: Cell }) {
-    return (
-        <>
-            <Show when={props.cell.mark}>
-                {(mark) => (
-                    <span class="bk-mark" data-mark={mark()}>
-                        <i aria-hidden="true" />
-                        <span
-                            classList={{ "screen-reader": !!props.cell.text }}
-                        >
-                            {MARKS[mark() as keyof typeof MARKS]}
-                        </span>
-                    </span>
-                )}
-            </Show>
-            <Show
-                when={props.cell.text}
-                fallback={
-                    <Show when={!props.cell.mark}>
-                        <span class="bk-absent">{s.unknown}</span>
-                    </Show>
-                }
-            >
-                <Inline text={props.cell.text} />
-            </Show>
-            <Show when={props.cell.cite}>
-                {(cite) => <CiteChip cite={cite()} />}
-            </Show>
-        </>
-    );
-}
-
 /** 列名；对比论文时点开就是那一篇 */
-function Head(props: { label: string; paper: string }) {
+function Head(props: { column: Column }) {
     const blocks = useBlocks();
     const card = () =>
-        props.paper ? paperOf(blocks(), props.paper) : undefined;
+        props.column.paper ? paperOf(blocks(), props.column.paper) : undefined;
     return (
-        <Show when={card()} fallback={props.label}>
+        <Show when={card()} fallback={<Title text={props.column.label} />}>
             {(paper) => (
-                <button
-                    type="button"
-                    class="bk-paper-link"
-                    onClick={(e) => openPaper(paper(), e.currentTarget)}
-                    onKeyDown={(e) => {
-                        if (e.key !== " ") return;
-                        e.preventDefault();
-                        peekPaper(paper(), e.currentTarget);
-                    }}
-                >
-                    {props.label}
-                </button>
+                <PaperName paper={paper()} label={props.column.label} />
             )}
         </Show>
     );
 }
 
-const NARROW = 520;
-/** 每列至少这么宽才读得下去 */
-const COLUMN_MIN = 92;
-
-export default function Table(props: { block: TableBlock }) {
-    let root!: HTMLElement;
-    const width = createWidth(() => root, 720);
-    const best = createMemo(() => winners(props.block));
-    const columns = () => props.block.columns;
-    const labelled = () => props.block.rows.some((row) => row.label);
-    /** 并排放不下的多列对比改成逐列一段 */
-    const stacked = () =>
-        width() < NARROW && columns().length > 2 && labelled();
-    const align = createMemo(() =>
-        columns().map((column, x) => {
-            if (column.align !== "left") return column.align;
-            const cells = props.block.rows.map((row) => row.cells[x]);
-            const numbers = cells.filter(
-                (cell) => numeric(cell?.text ?? "") !== undefined,
-            ).length;
-            return numbers > cells.length / 2 ? "right" : "left";
-        }),
-    );
-    const plain = (cell: Cell | undefined) =>
-        [
-            cell?.mark ? MARKS[cell.mark as keyof typeof MARKS] : "",
-            cell?.text ?? "",
-        ]
-            .filter(Boolean)
-            .join(" ") || s.unknown;
-    const data = (): DataTable => ({
-        columns: [
-            ...(labelled() ? [""] : []),
-            ...columns().map((column) => column.label),
-        ],
-        rows: props.block.rows.map((row) => [
-            ...(labelled() ? [row.label] : []),
-            ...columns().map((_, x) => plain(row.cells[x])),
-        ]),
-    });
+/** 一格：有没有的圆点、文字和出处。没提到的写明，不和「没有」混在一起 */
+function Cell(props: { sheet: Sheet; x: number; y: number }) {
+    const cell = () => props.sheet.cell(props.x, props.y);
+    const cite = () => props.sheet.cite(props.x, props.y);
+    const about = () => aboutOf(cell()?.text ?? "");
+    const naming = () => props.sheet.naming(props.x, props.y);
+    const numeric = () => props.sheet.numeric(props.x);
     return (
-        <figure
-            ref={(el) => (root = el)}
-            class="bk-table"
-            onContextMenu={contextMenu(() => [
-                {
-                    label: s.copyImage,
-                    icon: "image",
-                    run: () => void copyImage(root),
-                },
-                {
-                    label: s.copyData,
-                    icon: "copy",
-                    run: () => void copyTable(data()),
-                },
-            ])}
-        >
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
+        <Value doubt={props.sheet.doubts()[props.x][props.y]}>
+            <Show when={cell()?.mark}>
+                {(mark) => (
+                    <span class="bk-mark" data-mark={mark()}>
+                        <i aria-hidden="true" />
+                        <span classList={{ "screen-reader": !!cell()?.text }}>
+                            {markOf(cell())}
+                        </span>
+                    </span>
+                )}
             </Show>
-            <Show
-                when={!stacked()}
+            <Switch
                 fallback={
-                    <For each={columns()}>
-                        {(column, x) => (
-                            <section class="bk-table-card">
-                                <h4>
-                                    <Head
-                                        label={column.label}
-                                        paper={column.paper}
-                                    />
-                                </h4>
-                                <dl>
-                                    <For each={props.block.rows}>
-                                        {(row, y) => (
-                                            <div>
-                                                <dt>{row.label}</dt>
-                                                <dd
-                                                    classList={{
-                                                        best: best().has(
-                                                            `${y()}:${x()}`,
-                                                        ),
-                                                    }}
-                                                >
-                                                    <CellView
-                                                        cell={row.cells[x()]}
-                                                    />
-                                                </dd>
-                                            </div>
-                                        )}
-                                    </For>
-                                </dl>
-                            </section>
-                        )}
-                    </For>
+                    <Inline
+                        text={cell()!.text}
+                        cite={cite()}
+                        about={about()}
+                        {...naming()}
+                    />
                 }
             >
+                <Match when={!cell()?.text && !cell()?.mark}>
+                    <span
+                        class="bk-absent"
+                        title={numeric() ? s.unknown : undefined}
+                    >
+                        {numeric() ? "—" : s.unknown}
+                    </span>
+                </Match>
+                <Match when={numeric()}>
+                    {cell()!.text}
+                    <Show when={props.sheet.slot(props.x)}>
+                        {(slot) => (
+                            <span
+                                class="bk-slot"
+                                style={{ width: `${slot()}px` }}
+                            >
+                                <Show when={cite()}>
+                                    {(cite) => (
+                                        <CiteChip
+                                            cite={cite()}
+                                            about={about()}
+                                            {...naming()}
+                                        />
+                                    )}
+                                </Show>
+                            </span>
+                        )}
+                    </Show>
+                </Match>
+            </Switch>
+        </Value>
+    );
+}
+
+function Grid(props: { sheet: Sheet; title: string }) {
+    const grid = () => props.sheet.grid();
+    const columns = () => props.sheet.columns();
+    const slides = () => grid().mode === "slide";
+    const hint = () => s.slide(columns().length);
+    /** 各列连同右边的空 */
+    const tracks = createMemo(() => {
+        const { widths, gap } = grid();
+        return widths.map((width, i) =>
+            i < widths.length - 1 ? width + gap : width,
+        );
+    });
+    const extent = () => tracks().reduce((sum, width) => sum + width, 0);
+    return (
+        <>
+            <div class="bk-table-frame">
                 <div
                     class="bk-table-scroll"
-                    tabindex="0"
-                    role="region"
-                    aria-label={props.block.title || undefined}
+                    classList={{ slides: slides() }}
+                    tabindex={slides() ? 0 : undefined}
+                    role={slides() ? "region" : undefined}
+                    aria-label={
+                        slides()
+                            ? [props.title, hint()].filter(Boolean).join(" · ")
+                            : undefined
+                    }
                 >
                     <table
                         style={{
-                            "min-width": `${columns().length * COLUMN_MIN + (labelled() ? 110 : 0)}px`,
+                            width: slides() ? `${extent()}px` : "100%",
+                            "--gap": `${grid().gap}px`,
                         }}
                     >
+                        <colgroup>
+                            <For each={tracks()}>
+                                {(width) => (
+                                    <col style={{ width: `${width}px` }} />
+                                )}
+                            </For>
+                        </colgroup>
                         <thead>
                             <tr>
-                                <Show when={labelled()}>
-                                    <td />
+                                <Show when={props.sheet.labelled()}>
+                                    <td class="bk-stub" />
                                 </Show>
                                 <For each={columns()}>
                                     {(column, x) => (
                                         <th
                                             scope="col"
-                                            data-align={align()[x()]}
+                                            data-align={props.sheet.align(x())}
+                                            style={{
+                                                "--slot": `${props.sheet.slot(x())}px`,
+                                            }}
                                         >
-                                            <Head
-                                                label={column.label}
-                                                paper={column.paper}
-                                            />
+                                            <Head column={column} />
                                         </th>
                                     )}
                                 </For>
                             </tr>
                         </thead>
                         <tbody>
-                            <For each={props.block.rows}>
+                            <For each={props.sheet.rows()}>
                                 {(row, y) => (
                                     <tr classList={{ lead: row.highlight }}>
-                                        <Show when={labelled()}>
-                                            <th scope="row">{row.label}</th>
+                                        <Show when={props.sheet.labelled()}>
+                                            <th scope="row" class="bk-stub">
+                                                <Title text={row.label} />
+                                            </th>
                                         </Show>
                                         <For each={columns()}>
                                             {(_, x) => (
                                                 <td
-                                                    data-align={align()[x()]}
+                                                    data-align={props.sheet.align(
+                                                        x(),
+                                                    )}
                                                     classList={{
-                                                        best: best().has(
-                                                            `${y()}:${x()}`,
+                                                        best: props.sheet.best(
+                                                            x(),
+                                                            y(),
                                                         ),
                                                     }}
                                                 >
-                                                    <Show when={row.cells[x()]}>
-                                                        {(cell) => (
-                                                            <CellView
-                                                                cell={cell()}
-                                                            />
-                                                        )}
-                                                    </Show>
+                                                    <Cell
+                                                        sheet={props.sheet}
+                                                        x={x()}
+                                                        y={y()}
+                                                    />
                                                 </td>
                                             )}
                                         </For>
@@ -272,8 +195,134 @@ export default function Table(props: { block: TableBlock }) {
                         </tbody>
                     </table>
                 </div>
+            </div>
+            <Show when={slides()}>
+                <p class="bk-note bk-table-slide" data-no-copy>
+                    {hint()}
+                </p>
             </Show>
-            <Notes note={props.block.note} />
+        </>
+    );
+}
+
+/** 一段里的一行：左边或上面是名字，后面是那一格 */
+function Line(props: {
+    sheet: Sheet;
+    x: number;
+    y: number;
+    children: JSX.Element;
+}) {
+    return (
+        <div>
+            <dt>{props.children}</dt>
+            <dd classList={{ best: props.sheet.best(props.x, props.y) }}>
+                <Cell sheet={props.sheet} x={props.x} y={props.y} />
+            </dd>
+        </div>
+    );
+}
+
+/** 很窄时：一项一段，几篇上下排，好对着看；列多的一列一段 */
+function Cards(props: { sheet: Sheet }) {
+    return (
+        <Show
+            when={props.sheet.turned()}
+            fallback={
+                <For each={props.sheet.rows()}>
+                    {(row, y) => (
+                        <section
+                            class="bk-table-card"
+                            classList={{ lead: row.highlight }}
+                        >
+                            <Show when={row.label}>
+                                <h4>
+                                    <Title text={row.label} />
+                                </h4>
+                            </Show>
+                            <dl>
+                                <For each={props.sheet.columns()}>
+                                    {(column, x) => (
+                                        <Line
+                                            sheet={props.sheet}
+                                            x={x()}
+                                            y={y()}
+                                        >
+                                            <Head column={column} />
+                                        </Line>
+                                    )}
+                                </For>
+                            </dl>
+                        </section>
+                    )}
+                </For>
+            }
+        >
+            <For each={props.sheet.columns()}>
+                {(column, x) => (
+                    <section class="bk-table-card">
+                        <h4>
+                            <Head column={column} />
+                        </h4>
+                        <dl>
+                            <For each={props.sheet.rows()}>
+                                {(row, y) => (
+                                    <Line sheet={props.sheet} x={x()} y={y()}>
+                                        <Title text={row.label} />
+                                    </Line>
+                                )}
+                            </For>
+                        </dl>
+                    </section>
+                )}
+            </For>
+        </Show>
+    );
+}
+
+export default function Table(props: { block: TableBlock }) {
+    let root!: HTMLElement;
+    const sheet = createSheet(
+        () => props.block,
+        createWidth(() => root, 720),
+    );
+    /** 有成句的格子时行与行之间画细线 */
+    const wordy = createMemo(() =>
+        props.block.rows.some((row) =>
+            row.cells.some((cell) => cell.text.length > 14),
+        ),
+    );
+    return (
+        <figure
+            ref={(el) => (root = el)}
+            class="bk-table"
+            classList={{ wordy: wordy() }}
+            onContextMenu={contextMenu(() => [
+                {
+                    label: s.copyImage,
+                    icon: "image",
+                    run: () => void copyImage(root),
+                },
+                {
+                    label: s.copyData,
+                    icon: "copy",
+                    run: () => void copyTable(gridTable(props.block)),
+                },
+            ])}
+        >
+            <Heading text={props.block.title} />
+            <Show
+                when={sheet.grid().mode === "cards"}
+                fallback={<Grid sheet={sheet} title={props.block.title} />}
+            >
+                <Cards sheet={sheet} />
+            </Show>
+            <Omitted count={props.block.omitted} />
+            <Notes
+                note={props.block.note}
+                cite={sheet.common()}
+                about="number"
+            />
+            <Key doubts={sheet.doubts().flat()} />
         </figure>
     );
 }

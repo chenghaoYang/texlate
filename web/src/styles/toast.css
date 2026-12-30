@@ -1,6 +1,6 @@
 /* 提示条：内容区底部居中的玻璃胶囊。位置与叠放由 ToastHost 写入
    --lift（离底边的距离）与 --depth（前面还有几条）。
-   翻译论文页底部有多选操作栏时，由那一页在根节点上写 --bottom-bar 让位。 */
+   底部有提问框或多选操作条时让到它们上面，占了多高由 ui/bottomBar 写在 --bottom-bar。 */
 
 .toast-host {
     position: fixed;

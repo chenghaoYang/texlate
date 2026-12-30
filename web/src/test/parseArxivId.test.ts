@@ -9,7 +9,7 @@
 //   D. era 闸（新形 YYMM∈[0704,当月]；旧形 9107..9912∪0000..0703）。
 
 import { describe, expect, it } from "vitest";
-import { parseArxivId } from "../home/search";
+import { findArxivIds, parseArxivId } from "../arxivId";
 
 const ACCEPT: [string, string][] = [
     // ---- A. 30 形表 ----
@@ -32,6 +32,8 @@ const ACCEPT: [string, string][] = [
     ["https://ar5iv.org/abs/2301.12345", "2301.12345"],
     ["https://www.alphaxiv.org/abs/2301.12345", "2301.12345"],
     ["https://alphaxiv.org/pdf/2301.12345v2", "2301.12345v2"],
+    ["https://www.alphaxiv.org/overview/2301.12345", "2301.12345"],
+    ["https://huggingface.co/papers/2301.12345", "2301.12345"],
     ["https://doi.org/10.48550/arXiv.2301.12345", "2301.12345"],
     ["doi:10.48550/arXiv.2301.12345", "2301.12345"],
     ["10.48550/arXiv.2301.12345", "2301.12345"],
@@ -103,7 +105,6 @@ const REJECT: string[] = [
     "javascript://arxiv.org/abs/2301.12345",
     "https://lanl.gov/abs/2301.12345",
     "https://www.lanl.gov/abs/2301.12345",
-    "https://alphaxiv.org/overview/2301.12345", // 未实证动词
     "https://arxiv.org:8080/abs/2301.12345", // 端口
     "https://arxiv.org/abs/2301.12345/extra", // 多路径段
     "https://arxiv.org/list/2301.12345", // list 动词
@@ -158,5 +159,28 @@ describe("parseArxivId —— 对抗拒 + era 闸", () => {
         expect(parseArxivId("hep-th/9107001")).toBe("hep-th/9107001"); // 旧形上限
         expect(parseArxivId("hep-th/9912001")).toBe("hep-th/9912001");
         expect(parseArxivId("hep-th/9913001")).toBeNull(); // MM=13
+    });
+});
+
+describe("从一段文字里找编号", () => {
+    it("一次贴进来的几个链接都认得出，同一篇只算一次", () => {
+        expect(
+            findArxivIds(
+                "https://arxiv.org/abs/2501.14787\nhttps://arxiv.org/pdf/2412.19437v2，arXiv:2501.14787v1",
+            ),
+        ).toEqual(["2501.14787v1", "2412.19437v2"]);
+    });
+
+    it("夹在中英文句子、括号和 Markdown 链接里也认得出", () => {
+        expect(
+            findArxivIds(
+                "先看这篇（https://arxiv.org/abs/2301.12345）。Then [DeepSeek-V3](https://arxiv.org/abs/2412.19437).",
+            ),
+        ).toEqual(["2301.12345", "2412.19437"]);
+    });
+
+    it("没有编号的文字与别处的网址返回空", () => {
+        expect(findArxivIds("Attention Is All You Need")).toEqual([]);
+        expect(findArxivIds("https://example.com/2501.14787")).toEqual([]);
     });
 });

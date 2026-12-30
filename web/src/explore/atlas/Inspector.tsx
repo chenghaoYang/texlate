@@ -17,12 +17,21 @@ import CiteChip, { merged } from "../../blocks/Cite";
 import { BlockScope } from "../../blocks/context";
 import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
+import { a } from "../../library/strings";
 import { play, QUICK } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
-import { showMenu } from "../../ui/menu";
+import { showMenu, type MenuEntry } from "../../ui/menu";
 import Title from "../../ui/Title";
 import { dragPapers, isSaved, toggleSaved } from "../papers";
-import { ask, askGap, askIsle, compare, paperMenu, readOn } from "./actions";
+import {
+    ask,
+    askGap,
+    askIsle,
+    compare,
+    groupable,
+    readOn,
+    regroup,
+} from "./actions";
 import {
     KINDS,
     otherEnd,
@@ -36,7 +45,7 @@ import { gistOf } from "./gist";
 import { MOST_TIES, type Choice, type Model } from "./model";
 import { PaperRow, Swatch } from "./parts";
 import { tieNote, tieWhy } from "./scene";
-import { kindName, s, spanText } from "./strings";
+import { kindName, monthText, s } from "./strings";
 import "../../blocks/blocks.css";
 
 interface Shared {
@@ -46,6 +55,8 @@ interface Shared {
     go(choice: Choice): void;
     /** 在地图里找这个词 */
     search(word: string): void;
+    /** 对这几篇能做的其他事，菜单从 at 弹出 */
+    menu(papers: readonly Paper[], at: Element): MenuEntry[];
 }
 
 const hueOf = (chart: Chart, paper: Paper) => chart.isles[paper.isle].hue;
@@ -69,6 +80,20 @@ function Rows(props: Shared & { papers: readonly Paper[]; title: string }) {
         </section>
     );
 }
+
+const More = (props: Shared & { papers: readonly Paper[] }) => (
+    <button
+        type="button"
+        class="ui-icon"
+        aria-label={s.more}
+        aria-haspopup="menu"
+        onClick={({ currentTarget }) =>
+            showMenu(currentTarget, props.menu(props.papers, currentTarget))
+        }
+    >
+        <Icon name="moreHorizontal" size={18} />
+    </button>
+);
 
 /** 这条关系是照哪几句原话说的 */
 const Proof = (props: { tie: Tie }) => (
@@ -150,10 +175,11 @@ function OnePaper(props: Shared & { paper: Paper }) {
             </div>
             <p class="atlas-facts">
                 {[
+                    props.paper.alias,
                     s.authors(card().authors),
                     props.paper.month === undefined
                         ? s.undated
-                        : spanText([props.paper.month, props.paper.month]),
+                        : monthText(props.paper.month),
                     kindName[props.paper.kind],
                 ]
                     .filter(Boolean)
@@ -183,22 +209,9 @@ function OnePaper(props: Shared & { paper: Paper }) {
                     class="ui-pill lg"
                     onClick={() => ask([props.paper])}
                 >
-                    {s.askTitle}
+                    {a.askShort}
                 </button>
-                <button
-                    type="button"
-                    class="ui-icon"
-                    aria-label={s.more}
-                    aria-haspopup="menu"
-                    onClick={(e) =>
-                        showMenu(
-                            e.currentTarget,
-                            paperMenu(props.paper, props.model),
-                        )
-                    }
-                >
-                    <Icon name="moreHorizontal" size={18} />
-                </button>
+                <More {...props} papers={[props.paper]} />
             </div>
             <Show when={card().summary || card().abstract}>
                 {(text) => <Gist text={text()} />}
@@ -283,8 +296,9 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
                     class="ui-pill lg"
                     onClick={() => compare(props.papers)}
                 >
-                    {s.compareTwo}
+                    {a.compareShort}
                 </button>
+                <More {...props} />
             </div>
             <ol class="atlas-chain">
                 <For each={stops() ?? props.papers.map((paper) => ({ paper }))}>
@@ -320,22 +334,33 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
 function ManyPapers(props: Shared & { papers: readonly Paper[] }) {
     return (
         <>
-            <h2>{s.chosen(props.papers.length)}</h2>
+            <h2>{a.picked(props.papers.length)}</h2>
             <div class="atlas-actions">
                 <button
                     type="button"
                     class="ui-pill solid lg"
                     onClick={() => compare(props.papers)}
                 >
-                    {s.compare}
+                    {a.compareShort}
                 </button>
                 <button
                     type="button"
                     class="ui-pill lg"
                     onClick={() => ask(props.papers)}
                 >
-                    {s.askThese}
+                    {a.askShort}
                 </button>
+                <Show when={groupable(props.papers)}>
+                    <button
+                        type="button"
+                        class="ui-pill lg"
+                        aria-haspopup="menu"
+                        onClick={(e) => regroup(props.papers, e.currentTarget)}
+                    >
+                        {s.moveTo}
+                    </button>
+                </Show>
+                <More {...props} />
             </div>
             <section>
                 <For each={props.papers}>
@@ -461,7 +486,13 @@ function OneGap(props: Shared & { gap: Gap }) {
     );
 }
 
-export default function Inspector(props: Shared & { choice: Choice }) {
+export default function Inspector(
+    props: Shared & {
+        choice: Choice;
+        /** 本来就开着，不做进场动画 */
+        still: boolean;
+    },
+) {
     let panel!: HTMLElement;
     let scroller!: HTMLDivElement;
     const papers = () =>
@@ -471,7 +502,8 @@ export default function Inspector(props: Shared & { choice: Choice }) {
             props.chart.papers.map(({ key, card }) => [key, card]),
         ),
     }));
-    onMount(() =>
+    onMount(() => {
+        if (props.still) return;
         play(
             panel,
             [
@@ -479,8 +511,8 @@ export default function Inspector(props: Shared & { choice: Choice }) {
                 { opacity: 1, transform: "none" },
             ],
             QUICK,
-        ),
-    );
+        );
+    });
     // 换了一样东西，从头看起
     createEffect(
         on(

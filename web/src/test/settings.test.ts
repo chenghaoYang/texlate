@@ -43,6 +43,8 @@ const CHANNELS_VIEW = {
     route: { channel_id: "auto", model: "" },
     active_id: "ch-1",
     active_model: "m1",
+    cooling: [],
+    service: "ready",
 };
 
 beforeEach(() => {
@@ -76,17 +78,42 @@ describe("settingsStore（设置读写 + 渠道凭证门）", () => {
         expect(settingsStore.channelsOff()).toBe(false);
     });
 
-    it('hasCredential/routedModel：active_id 决议口径（无渠道 → false/""）', async () => {
+    it("能不能译听服务的：选中的渠道可能还没有密钥", async () => {
         mocks.getSettings.mockResolvedValue({});
         mocks.getChannels.mockResolvedValueOnce(CHANNELS_VIEW);
         await settingsStore.refresh();
         expect(settingsStore.hasCredential()).toBe(true);
         expect(settingsStore.routedModel()).toBe("m1");
 
-        mocks.getChannels.mockResolvedValueOnce(EMPTY_CHANNELS);
+        mocks.getChannels.mockResolvedValueOnce({
+            ...CHANNELS_VIEW,
+            service: "missing",
+        });
         await settingsStore.refresh();
         expect(settingsStore.hasCredential()).toBe(false);
-        expect(settingsStore.routedModel()).toBe("");
+        expect(settingsStore.resting()).toBe(false);
+    });
+
+    it("渠道歇着时算暂时的，不当作没有密钥", async () => {
+        mocks.getSettings.mockResolvedValue({});
+        mocks.getChannels.mockResolvedValueOnce({
+            ...EMPTY_CHANNELS,
+            service: "resting",
+        });
+        await settingsStore.refresh();
+        expect(settingsStore.hasCredential()).toBe(true);
+        expect(settingsStore.resting()).toBe(true);
+    });
+
+    it("页面打开时问过就不再问，除非上次说译不了", async () => {
+        mocks.getSettings.mockResolvedValue({});
+        mocks.getChannels.mockResolvedValue(EMPTY_CHANNELS);
+        await settingsStore.refresh();
+        mocks.getChannels.mockClear().mockResolvedValue(CHANNELS_VIEW);
+        await settingsStore.ensure();
+        expect(settingsStore.hasCredential()).toBe(true);
+        await settingsStore.ensure();
+        expect(mocks.getChannels).toHaveBeenCalledOnce();
     });
 
     it("save 普通字段：响应合并进既有 settings（局部更新不丢字段）", async () => {

@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 from conftest import force_status, mk_task_row, reg_artifact, store_call
+from dual_kit import write_dual
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -164,6 +165,29 @@ def test_position_is_given_as_a_share_of_the_page(
     assert client.get(url, params={"page": 0, "quote": "x"}).status_code in {400, 422}
 
 
+def test_context_comes_from_the_published_translation(
+    client: TestClient, tmp_path: Path
+) -> None:
+    tid = _task(client)
+    url = f"/api/task/{tid}/passage/context"
+    asked = {"page": 1, "quote": "It reaches 91.3% on all tasks."}
+    assert client.get(url, params=asked).status_code == HTTPStatus.NOT_FOUND
+
+    chunk = {"en": f"{asked['quote']} More follows.", "zh": "它达到 91.3%。还有更多。"}
+    dual = write_dual(tmp_path, [chunk]).read_bytes()
+    reg_artifact(client, tid, "dual_json", "builds/rev-1/dual.json", dual)
+    found = client.get(url, params=asked)
+    assert found.json() == {
+        "before": "",
+        "quote": asked["quote"],
+        "after": " More follows.",
+        "translation": "它达到91.3%。",
+    }
+    assert found.headers["cache-control"].startswith("private, max-age=")
+    lost = client.get(url, params=asked | {"quote": "Nothing of the kind."})
+    assert lost.status_code == HTTPStatus.NOT_FOUND
+
+
 def test_access_is_checked_before_touching_files() -> None:
     # deps 上没有 store 和 task_dir，鉴权前读取文件会直接报错。
     from texlate.server.routers import passage as router  # noqa: PLC0415
@@ -171,7 +195,8 @@ def test_access_is_checked_before_touching_files() -> None:
     app, deps = FastAPI(), Mock(spec=["get_task"])
     deps.get_task.side_effect = HTTPException(404)
     router.register(app, deps)
-    for url in ("/api/task/other/passage", "/api/task/other/passage/image"):
+    for kind in ("", "/image", "/context"):
+        url = f"/api/task/other/passage{kind}"
         reply = TestClient(app).get(url, params={"page": 1, "quote": "x"})
         assert reply.status_code == HTTPStatus.NOT_FOUND
 

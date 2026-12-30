@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import accumulate
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import match_brace, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import read_arguments, spec_of
 
 if TYPE_CHECKING:
@@ -29,7 +31,6 @@ _TOKEN: Final = re.compile(
 #: 行首的横线与底色命令 → 参数形式。
 _RULES: Final[Mapping[str, str]] = {
     **dict.fromkeys(("toprule", "midrule", "bottomrule", "hdashline"), "o"),
-    **dict.fromkeys(("cmidrule", "cline"), "om"),
     **dict.fromkeys(("rowcolor", "arrayrulecolor"), "omoo"),
     "hline": "",
     "Xhline": "m",
@@ -42,9 +43,11 @@ _RULES: Final[Mapping[str, str]] = {
         ("endhead", "endfirsthead", "endfoot", "endlastfoot", "morecmidrules"), ""
     ),
 }
-_RULE: Final = re.compile(rf"\s*\\({'|'.join(_RULES)})(?![A-Za-z@])\*?")
+#: 只跨几列的横线 → 列数之后还有哪些参数。
+_PARTIAL: Final[Mapping[str, str]] = {"cmidrule": "", "cline": "", "Xcline": "m"}
+_RULE: Final = re.compile(rf"\s*\\({'|'.join((*_RULES, *_PARTIAL))})(?![A-Za-z@])\*?")
 _FULL: Final = frozenset({"midrule", "hline", "Xhline", "specialrule", "hdashline"})
-_SPAN: Final = re.compile(r"(\d+)\s*(?:-+\s*(\d+))?")
+_SPAN: Final = re.compile(r"(\d{1,9})\s*(?:-+\s*(\d{1,9}))?")
 _TRIM: Final = re.compile(r"\s*\([^()]*\)")
 #: 单元格开头只影响外观的命令；底色另外记下。
 _DRESS: Final = re.compile(
@@ -56,7 +59,7 @@ _COLUMN: Final = re.compile(r"[lcrpmbXSJLCRYZ]")
 _ALIGN: Final = {"l": "l", "L": "l", "c": "c", "C": "c", "S": "c", "r": "r", "R": "r"}
 #: ``*{个数}{列}`` 一次重复的上限，防止恶意源码撑大内存。
 _MAX_COLUMNS: Final = 60
-_NESTED: Final = re.compile(r"\*\s*\{(\d+)\}\s*")
+_NESTED: Final = re.compile(r"\*\s*\{(\d{1,9})\}\s*")
 #: 表头最多这么多行；第一条横线来得更晚时，它只是正文里的分隔。
 _MAX_HEAD: Final = 4
 
@@ -143,31 +146,28 @@ class _TableReader:
         self.rows: list[_Row] = []
         #: 表头行数；还没遇到分隔表头的横线时为 ``None``。
         self.head: int | None = None
-        #: ``longtable`` 首页表头的行数；之后重复的表头与页脚不要。
-        self.kept: int | None = None
+        #: 跨页长表各页的表头与页脚：``\endhead`` 一类命令名 → 它前面的几行。
+        self.parts: dict[str, list[_Row]] = {}
 
     def read(self, start: int, end: int) -> tuple[list[_Row], int]:
         """返回全部行与表头行数。"""
         for spans in self._split(start, end):
             row = _Row()
             first = self._prefix(row, *spans[0])
-            cells = [(first, spans[0][1]), *spans[1:]]
-            empty = len(cells) == 1 and not self.view[first : cells[0][1]].strip()
             if row.rule and self.rows and self.head is None:
                 self.head = len(self.rows)
                 row.rule = False
-            if not empty:
-                row.cells = self._cells(cells)
+            row.cells = self._cells([(first, spans[0][1]), *spans[1:]])
+            # 只有一格又没有字的，是调间距的空行，或者题注占的那一行
+            if len(row.cells) > 1 or "en" in row.cells[0]:
                 self.rows.append(row)
+        self.rows = [*self._part("head"), *self.rows, *self._part("foot")]
         head = self.head if self.head is not None and self.head < len(self.rows) else 0
         if head > _MAX_HEAD:
             self.rows[head].rule, head = True, 0
         for index in range(len(self.rows)):
             self._join_rows(index, head)
-        for row in self.rows:
-            for cell in row.cells:
-                del cell["column"]
-        return [row for row in self.rows if row.cells], head
+        return self._close_up(head)
 
     def _split(self, start: int, end: int) -> Iterator[list[Span]]:
         """按最外层的换行与 ``&`` 切成行和单元格。"""
@@ -194,8 +194,9 @@ class _TableReader:
         pos = start
         while (match := _RULE.match(self.view, pos)) and match.end() <= end:
             name, pos = match[1], match.end()
-            if name in {"cmidrule", "cline"}:
+            if name in _PARTIAL:
                 pos = self._partial(pos)
+                _, pos = read_arguments(self.view, pos, _PARTIAL[name])
                 continue
             _, pos = read_arguments(self.view, pos, _RULES[name])
             row.rule = row.rule or name in _FULL
@@ -217,11 +218,14 @@ class _TableReader:
         return pos
 
     def _page_part(self, name: str) -> None:
-        """跨页长表：只留首页的表头，去掉续页表头与页脚。"""
-        if self.kept is None:
-            self.kept = len(self.rows)
-        elif name != "endfirsthead":
-            del self.rows[self.kept :]
+        """跨页长表：这条命令前面的几行是某些页的表头或页脚，先从正文里拿出来。"""
+        self.parts[name], self.rows = self.rows, []
+        self.head = len(self._part("head")) or None
+
+    def _part(self, name: str) -> list[_Row]:
+        """不分页时该有的表头或页脚：首页的表头、末页的页脚，没有另写时各页都一样。"""
+        special = {"head": "endfirsthead", "foot": "endlastfoot"}[name]
+        return self.parts.get(special, self.parts.get(f"end{name}", []))
 
     # ---------------------------------------------------------- 单元格
 
@@ -255,7 +259,7 @@ class _TableReader:
             count, shape, inner = spans
             if count is None or shape is None:
                 return None
-            cell["span"] = min(self._integer(count), _MAX_COLUMNS)
+            cell["span"] = max(1, min(self._integer(count), _MAX_COLUMNS))
             align = _columns(self.view[slice(*shape)])
             usual = self.align[column] if column < len(self.align) else "l"
             if align and align[0] != usual:
@@ -269,7 +273,7 @@ class _TableReader:
         return None
 
     def _integer(self, span: Span) -> int:
-        found = re.search(r"-?\d+", self.view[slice(*span)])
+        found = re.search(r"-?\d{1,9}", self.view[slice(*span)])
         return int(found[0]) if found else 1
 
     def _undress(self, cell: Cell, start: int, end: int) -> Span:
@@ -309,6 +313,25 @@ class _TableReader:
         self.rows[top].cells.append(cell)
         self.rows[top].cells.sort(key=_column)
         return top
+
+    def _close_up(self, head: int) -> tuple[list[_Row], int]:
+        """整行都被上面合并的格子盖住时不留这一行，那些格子也少跨一行。
+
+        返回余下的行与表头行数。
+        """
+        kept = [0, *accumulate(1 if row.cells else 0 for row in self.rows)]
+        rows: list[_Row] = []
+        for top, row in enumerate(self.rows):
+            if not row.cells:
+                rows[-1].under += row.under
+                continue
+            rows.append(row)
+            for cell in row.cells:
+                del cell["column"]
+                height = kept[top + cell.pop("rows", 1)] - kept[top]
+                if height > 1:
+                    cell["rows"] = height
+        return rows, kept[head]
 
 
 def _column(cell: Cell) -> int:

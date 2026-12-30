@@ -1,10 +1,14 @@
-"""重排文档测试用具：一段 LaTeX 按真实流程分块、拼成文档，再写成便于比对的几行字。"""
+"""重排文档测试用具：一段 LaTeX 按真实流程分块、拼成文档，再写成便于比对的几行字。
+
+另有核对图片用的一页 PDF，以及量出图片上黑色部分在哪里的办法。
+"""
 
 from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING, Any
 
+import pymupdf
 from pydantic import TypeAdapter
 
 from texlate.pipeline._artifacts import ph_frag_map_for_scans
@@ -13,13 +17,18 @@ from texlate.pipeline.tex_base import parse_base
 from texlate.server.reading.document import build_document
 from texlate.server.reading.floats import FigurePictures, Picture
 from texlate.server.reading.paper import Paper, open_paper, spans_of
+from texlate.server.reading.render import render
 from texlate.server.schemas.reading import ReadingDocument
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
+    from texlate.server.explore.figures import Panel
+
 _SHAPE = TypeAdapter(ReadingDocument)
+#: 灰度低于这个值算黑色。
+_DARK = 128
 #: 占位符之外的第一个字母前面。
 _FIRST_WORD = re.compile(r"((?:\[\[\w+\]\]|(?!\[\[)[^A-Za-z])*)(?=[A-Za-z])")
 
@@ -153,7 +162,8 @@ def _box(block: Mapping[str, Any]) -> list[str]:
 
 
 def _float(block: Mapping[str, Any]) -> list[str]:
-    head = f"{block['kind']} {block['number']}: {said(block.get('caption'))}"
+    name = block["name"]["zh"] if "name" in block else block["kind"]
+    head = f"{name} {block['number']}: {said(block.get('caption'))}"
     return [head, *sketch(block["blocks"], "  ")]
 
 
@@ -183,3 +193,35 @@ def _cell(cell: Mapping[str, Any]) -> str:
     size = f"<{cell.get('span', 1)}x{cell.get('rows', 1)}>"
     text = flat(cell.get("zh") or cell.get("en"))
     return text if size == "<1x1>" else f"{size}{text}"
+
+
+# ------------------------------------------------------------ 图片
+
+
+def one_page_pdf(page: str, content: str) -> bytes:
+    """一页 PDF：``page`` 是页面字典里的页框与旋转，``content`` 是绘图指令。"""
+    return (
+        "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        f"3 0 obj<</Type/Page/Parent 2 0 R{page}/Contents 4 0 R"
+        "/Resources<</Font<</F 5 0 R>>>>>>endobj\n"
+        f"4 0 obj<</Length {len(content)}>>stream\n{content}\nendstream endobj\n"
+        "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+        "trailer<</Root 1 0 R>>\n%%EOF\n"
+    ).encode()
+
+
+def drawn(panel: Panel, folder: Path) -> tuple[tuple[int, int], tuple[int, ...]]:
+    """真的画出来，量整张的宽高，以及黑色部分的左、上、右、下；单位为点。"""
+    picture = render(panel.graphic, panel.box, folder / "drawn.png")
+    assert picture is not None
+    sheet = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(str(picture)))
+    marks = sheet.samples.translate(bytes(value < _DARK for value in range(256)))
+    rows = [marks[y * sheet.width :][: sheet.width] for y in range(sheet.height)]
+    inked = [y for y, row in enumerate(rows) if 1 in row]
+    left = min(rows[y].index(1) for y in inked)
+    right = max(rows[y].rindex(1) for y in inked) + 1
+    scale = panel.box.shown_width / sheet.width
+    edges = left, inked[0], right, inked[-1] + 1
+    size = round(sheet.width * scale), round(sheet.height * scale)
+    return size, tuple(round(edge * scale) for edge in edges)

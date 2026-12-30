@@ -1,33 +1,22 @@
-// pageCommands —— 阅读页交给命令表的动作：换视图、翻页、缩放、同步滚动与查找。
+// pageCommands —— 阅读页交给命令表的动作：换视图、翻页、缩放与查找，连同工具栏「…」里的那些。
 // 菜单栏、命令面板、快捷键和快捷键帮助都从那张表生成。选中文字或跳转之后才有意义的键
 // （C、L、退格、Esc）由 keymap.ts 分发，这里只写进帮助。
 
 import type { IconName } from "../../components/Icon";
 import { provideCommands, type Command } from "../../ui/commands";
-import type { Mode } from "../chrome/Toolbar";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+import { isPaged, type Mode } from "../state/views";
 import { READING, SENTENCES } from "./hints";
 import { rc } from "./strings";
 
-const VIEWS: { mode: Mode; icon: IconName; aliases: string[] }[] = [
-    { mode: "original", icon: "file", aliases: ["original", "原文"] },
-    { mode: "translated", icon: "translate", aliases: ["translation", "译文"] },
-    { mode: "split", icon: "columns", aliases: ["split", "bilingual", "双语"] },
-    { mode: "guide", icon: "bookOpen", aliases: ["alphaxiv", "overview"] },
-];
-
-const ZOOMS = [50, 75, 100, 125, 150, 200];
-
-/** 放大或缩小一档。「适合宽度」这类没有数值，从 100% 算起 */
-export function zoomStep(zoom: string, by: 1 | -1): string {
-    const now = zoom.endsWith("%") ? parseInt(zoom) : 100;
-    const next =
-        by > 0
-            ? (ZOOMS.find((step) => step > now) ?? ZOOMS.at(-1))
-            : (ZOOMS.findLast((step) => step < now) ?? ZOOMS[0]);
-    return `${next}%`;
-}
+const VIEWS: Record<Mode, { icon: IconName; aliases: string[] }> = {
+    original: { icon: "file", aliases: ["original", "原文"] },
+    translated: { icon: "translate", aliases: ["translation", "译文"] },
+    split: { icon: "columns", aliases: ["split", "bilingual", "双语"] },
+    reading: { icon: "book", aliases: ["reading", "reflow", "阅读"] },
+    insight: { icon: "sparkle", aliases: ["insight", "summary", "解读"] },
+};
 
 /** 打开当前这一栏的查找条 */
 export function openFind(store: ReaderStore): void {
@@ -35,30 +24,28 @@ export function openFind(store: ReaderStore): void {
     if (pane && "openFind" in pane) pane.openFind();
 }
 
-/** 须在阅读页组件内调用；ready 为假时（还在翻译、打不开）没有这些命令 */
+/** 须在阅读页组件内调用；more 是「…」里的那些，没有译稿可读时也可能有几样 */
 export function providePageCommands(
     store: ReaderStore,
     nav: NavController,
-    ready: () => boolean,
+    more: () => Command[],
 ): void {
+    // 还在翻译时也能换着看进度和精读；只剩一个视图就没得换
     const views = (): Command[] =>
-        VIEWS.filter(
-            ({ mode }) => mode !== "guide" || store.task()?.arxiv_id,
-        ).map(({ mode, icon, aliases }, at) => ({
-            id: `reader-${mode}`,
-            label: rc.views[mode],
-            icon,
-            keys: String(at + 1),
-            aliases,
-            checked: store.mode() === mode,
-            run: () => nav.planModeChange(mode),
-        }));
+        store.views().length < 2
+            ? []
+            : store.views().map((mode, at) => ({
+                  id: `reader-${mode}`,
+                  label: rc.views[mode],
+                  keys: String(at + 1),
+                  ...VIEWS[mode],
+                  checked: store.mode() === mode,
+                  run: () => nav.planModeChange(mode),
+              }));
 
-    /** 导读不分页，也不能缩放和查找 */
     const paged = (): Command[] => {
-        const disabled = store.mode() === "guide";
-        const zoom = (by: 1 | -1) => () =>
-            nav.applyZoom(zoomStep(store.zoom(), by));
+        const disabled = !isPaged(store.mode());
+        const zoom = (by: 1 | -1) => () => nav.stepZoom(by);
         return [
             {
                 id: "reader-find",
@@ -130,24 +117,13 @@ export function providePageCommands(
         ];
     };
 
-    const sync = (): Command => ({
-        id: "reader-sync",
-        label: rc.sync,
-        icon: "sync",
-        keys: "S",
-        aliases: ["sync"],
-        checked: store.syncing(),
-        disabled: store.mode() !== "split",
-        run: () => nav.setSync(!store.syncing()),
-    });
-
     provideCommands(() => ({
         title: rc.sentences,
-        hints: ready() ? SENTENCES : [],
+        hints: store.hasPaper() ? SENTENCES : [],
         commands: [],
     }));
     provideCommands(() => ({
-        hints: ready() ? READING : [],
-        commands: ready() ? [...views(), sync(), ...paged()] : [],
+        hints: store.hasPaper() ? READING : [],
+        commands: [...views(), ...(store.hasPaper() ? paged() : []), ...more()],
     }));
 }

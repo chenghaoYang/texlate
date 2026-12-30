@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.evidence import Pages
-from texlate.server.explore.excerpt import short_title
+from texlate.server.explore.excerpt import short_title, titled
 from texlate.server.explore.figures import paper_figures
 from texlate.server.explore.together import together
 
@@ -24,9 +24,6 @@ if TYPE_CHECKING:
 
     type Lang = Literal["zh", "en"]
 
-_NAME: Final = 14
-#: 再长的英文就是题目，不是方法名
-_NAME_WORDS: Final = 2
 _FIGURES: Final = 8
 _FIGURE_WAIT: Final = 20
 
@@ -67,11 +64,9 @@ class Shelf:
         方法名直接写，题目加书名号。
         """
         card, lang = self.card(key), lang or self.corpus.lang
-        name = self._record.names.get(key, "")
-        name = name or (short_title(card, lang, _NAME) if card else key)
-        if name.isascii() and name.count(" ") < _NAME_WORDS:
-            return name
-        return f"《{name}》" if lang == "zh" else f"“{name}”"
+        name = self._record.names.get(key) or (short_title(card, lang) if card else "")
+        # 名片还没取到的库外论文，只有编号可说。
+        return titled(name or key.replace("arxiv:", "arXiv:"), lang)
 
     def names(self, keys: Iterable[str]) -> str:
         """几篇连着称呼。"""

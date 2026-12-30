@@ -1,76 +1,90 @@
-// 列表视图里的一篇：中文题目为主，英文原题次之，右边是分组、年份与状态。
+// 列表视图里的一篇：中文题目为主，英文原题次之，右边是分组、年月、页数与状态。
 
 import { createMemo, Show } from "solid-js";
 import Icon from "../components/Icon";
 import PaperFace from "../paper/PaperFace";
-import { t } from "../i18n";
 import { tidySpaces } from "../text/typeset";
 import { cardOf } from "./card";
 import type { ItemProps } from "./CoverItem";
-import { originalOf, publishedOf, stateOf, titleOf } from "./entries";
+import { monthOf, originalOf, stateOf, titleOf } from "./entries";
 import Hits from "./Hits";
-import { readPercent, statusOf } from "./note";
-import { isCounted, percentOf, stepOf, troubleOf } from "./progress";
+import { alertOf, readingOf, readPercent } from "./note";
+import { stepOf, troubleOf } from "./progress";
 import { isKept } from "./saved";
 import { groupOf } from "./shelf";
 import { s } from "./strings";
 import { Offer } from "./Suggestion";
 
 export default function RowItem(props: ItemProps) {
-    const title = createMemo(() => titleOf(props.entry));
-    const state = createMemo(() => stateOf(props.entry));
-    const group = () => groupOf(props.entry.paper?.group_id);
-    const kept = () => isKept(props.entry);
-    /** 有真实进度的状态才画细线：读到的比例，或翻译完成的比例 */
-    const share = () =>
-        state() === "reading"
-            ? readPercent(props.entry)
-            : isCounted(props.entry.task)
-              ? percentOf(props.entry.task)
-              : undefined;
+    const title = createMemo(() => titleOf(props.item));
+    const state = createMemo(() => stateOf(props.item));
+    const group = () => groupOf(props.item.paper?.group_id);
+    const kept = () => isKept(props.item);
+    /** 收进来的才搜得到章节，也才有分组建议 */
+    const entry = () => props.item.task && props.item;
     return (
         <>
-            <PaperFace paper={cardOf(props.entry)} />
+            <PaperFace paper={cardOf(props.item)} />
             <span class="lib-row-text">
                 <strong>{tidySpaces(title())}</strong>
-                <Show when={originalOf(props.entry)}>
+                <Show when={originalOf(props.item)}>
                     {(original) => <span lang="en">{original()}</span>}
                 </Show>
-                <Hits entry={props.entry} query={props.query} most={3} />
+                <Show when={entry()}>
+                    {(entry) => (
+                        <Hits entry={entry()} query={props.query} most={3} />
+                    )}
+                </Show>
             </span>
-            <Show when={!props.offer} fallback={<Offer entry={props.entry} />}>
-                <span class="lib-row-group" title={group()?.name}>
-                    <Show when={group()}>
-                        {(at) => (
-                            <>
-                                <i
-                                    class="lib-dot hued"
-                                    style={{ "--hue": at().hue }}
-                                />
-                                <span>{at().name}</span>
-                            </>
-                        )}
-                    </Show>
-                </span>
+            <Show
+                when={props.offer && entry()}
+                fallback={
+                    <span class="lib-row-group" title={group()?.name}>
+                        <Show when={group()}>
+                            {(at) => (
+                                <>
+                                    <i
+                                        class="lib-dot hued"
+                                        style={{ "--hue": at().hue }}
+                                    />
+                                    <span>{at().name}</span>
+                                </>
+                            )}
+                        </Show>
+                    </span>
+                }
+            >
+                {(entry) => <Offer entry={entry()} />}
             </Show>
             <span class="lib-row-date">
-                {publishedOf(props.entry.task).replace("-", ".") ||
-                    t.kind[props.entry.task.kind]}
+                {monthOf(props.item).replace("-", ".")}
+            </span>
+            <span class="lib-row-pages">
+                <Show when={props.item.paper?.pages}>
+                    {(pages) => s.pages(pages())}
+                </Show>
             </span>
             <span
                 class="lib-row-state"
                 data-state={
-                    troubleOf(props.entry.task)?.calm ? "stopped" : state()
+                    state() === "failed" && troubleOf(props.item.task!)?.calm
+                        ? "stopped"
+                        : state()
                 }
                 title={
-                    state() === "active" ? stepOf(props.entry.task) : undefined
+                    state() === "active"
+                        ? stepOf(props.item.task!)
+                        : readingOf(props.item)
                 }
             >
-                <span>{statusOf(props.entry)}</span>
-                <Show when={share() !== undefined}>
-                    <span class="lib-thread" aria-hidden="true">
-                        <i style={{ width: `${share()}%` }} />
+                {alertOf(props.item)}
+                <Show when={state() === "reading"}>
+                    <span class="lib-thread">
+                        <i style={{ width: `${readPercent(props.item)}%` }} />
                     </span>
+                </Show>
+                <Show when={state() === "finished"}>
+                    <Icon name="check" size={14} />
                 </Show>
             </span>
             <span class="lib-row-tools">

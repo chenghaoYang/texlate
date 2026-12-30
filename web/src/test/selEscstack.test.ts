@@ -1,5 +1,5 @@
 // selEscstack —— Esc 层栈单塌语义（预研 12 层栈剧本的纯逻辑面）。
-// 契约：优先级序固定（editor>cite>find>menu>info>sel）——「最内层
+// 契约：优先级序固定（editor>cite>find>menu>tools>sel）——「最内层
 // 先塌」而非「最后开先塌」；一次 collapseTop 恰好塌一层；passive 层
 // （editor）只记账不消费——不 close、不动标记，事件穿透给 pdf.js。
 
@@ -32,36 +32,36 @@ describe("EscStack single-collapse", () => {
     it("one Esc collapses exactly one layer (flag model)", () => {
         const { stack, closed, openFlag } = mk();
         openFlag("menu");
-        openFlag("info");
-        // ESC_ORDER 里 menu 先于 info，与开的先后无关
+        openFlag("tools");
+        // ESC_ORDER 里 menu 先于 tools，与开的先后无关
         expect(stack.collapseTop()).toEqual({ layer: "menu", consumed: true });
         expect(closed).toEqual(["menu"]);
-        expect(stack.collapseTop()).toEqual({ layer: "info", consumed: true });
+        expect(stack.collapseTop()).toEqual({ layer: "tools", consumed: true });
         expect(stack.collapseTop()).toBeNull();
-        expect(closed).toEqual(["menu", "info"]);
+        expect(closed).toEqual(["menu", "tools"]);
     });
-    it("priority order beats open order (cite opened after info)", () => {
+    it("priority order beats open order (cite opened after tools)", () => {
         const { stack, closed, openFlag } = mk();
-        openFlag("info");
+        openFlag("tools");
         openFlag("cite");
         expect(stack.top()).toBe("cite");
         stack.collapseTop();
         expect(closed).toEqual(["cite"]);
-        expect(stack.top()).toBe("info");
+        expect(stack.top()).toBe("tools");
     });
-    it("STACKS 剧本：cite+info → [[cite],[info]]", () => {
+    it("STACKS 剧本：cite+tools → [[cite],[tools]]", () => {
         const { stack, openQuery } = mk();
         openQuery("cite");
-        openQuery("info");
+        openQuery("tools");
         const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
-        expect(seq).toEqual(["cite", "info"]);
+        expect(seq).toEqual(["cite", "tools"]);
     });
-    it("STACKS 剧本：info+menu → [[menu],[info]]", () => {
+    it("STACKS 剧本：tools+menu → [[menu],[tools]]", () => {
         const { stack, openQuery } = mk();
-        openQuery("info");
+        openQuery("tools");
         openQuery("menu");
         const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
-        expect(seq).toEqual(["menu", "info"]);
+        expect(seq).toEqual(["menu", "tools"]);
     });
     it("STACKS 剧本：cite+find → [[cite],[find]]", () => {
         const { stack, openQuery } = mk();
@@ -109,9 +109,9 @@ describe("EscStack single-collapse", () => {
     it("push disposer pops the layer", () => {
         const stack = new EscStack();
         const d1 = stack.push("menu");
-        stack.push("info");
+        stack.push("tools");
         d1();
-        expect(stack.top()).toBe("info");
+        expect(stack.top()).toBe("tools");
         expect(stack.isOpen("menu")).toBe(false);
     });
     it("flag-model: collapseTop turns flag off (isOpen false after collapse)", () => {
@@ -127,7 +127,7 @@ describe("EscStack single-collapse", () => {
             "cite",
             "find",
             "menu",
-            "info",
+            "tools",
             "sel",
             "sent",
         ]);

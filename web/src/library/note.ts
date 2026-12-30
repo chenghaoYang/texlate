@@ -1,16 +1,13 @@
-// 封面与列表里的那一行说明：读到哪里、什么时候发表，或者卡在哪一步。
+// 封面与列表里的那一行说明：发表年月和页数，前面只加需要留意的状态。
 
-import { t } from "../i18n";
-import { publishedOf, stateOf, type Entry } from "./entries";
-import { briefOf, remainingOf, stepOf, troubleOf } from "./progress";
+import { monthOf, stateOf, type Entry, type Item } from "./entries";
+import { percentOf, stepOf, troubleOf } from "./progress";
 import { month, s } from "./strings";
 
 export const DOT = " · ";
-const line = (...parts: (string | false | undefined)[]): string =>
-    parts.filter(Boolean).join(DOT);
 
-export const readPercent = (entry: Entry): number =>
-    Math.max(1, Math.round((entry.paper?.place?.fraction ?? 0) * 100));
+export const readPercent = ({ paper }: Item): number =>
+    Math.max(1, Math.round((paper?.place?.fraction ?? 0) * 100));
 
 /** 读到第几页；第一次打开前不知道总页数 */
 export function pageOf({ paper }: Entry): string {
@@ -18,54 +15,58 @@ export function pageOf({ paper }: Entry): string {
     return at && paper.pages ? s.pageOf(at, paper.pages) : "";
 }
 
-/** 读到哪里，一句话：有章节名就写章节名。读了多少由旁边的细线表达 */
-export function placeOf(entry: Entry): string {
-    const place = entry.paper?.place;
-    if (place?.section) return place.section;
-    return place ? s.page(place.page) : s.progress(readPercent(entry));
+/**
+ * 读到哪里，一句话：有章节名就写章节名。读了多少由旁边的细线表达。打开后没有翻动过的，
+ * 停在第 1 页。
+ */
+export function placeOf({ paper }: Entry): string {
+    return paper?.place?.section || s.page(paper?.place?.page ?? 1);
 }
 
-/** 阅读状态，一两个词 */
-export function statusOf(entry: Entry): string {
-    const state = stateOf(entry);
-    if (state === "active") return briefOf(entry.task);
-    if (state === "failed") return troubleOf(entry.task)?.short ?? "";
-    if (state === "reading") return s.progress(readPercent(entry));
-    if (state === "file") return s.fileOnly;
-    return s.tags[state];
+/** 需要留意的状态：还没收入、正在翻译、没有译成、只译了一部分，或只能下载。没有就为空 */
+export function alertOf(item: Item): string {
+    if (!item.task) return s.outside;
+    const { task } = item;
+    const state = stateOf(item);
+    if (state === "active")
+        return task.status === "queued"
+            ? s.queued
+            : s.translating(percentOf(task));
+    return troubleOf(task)?.short ?? (state === "file" ? s.fileOnly : "");
 }
 
-/** 封面下的一行，宽度有限，先写最要紧的 */
-export function noteOf(entry: Entry): string {
-    const { task, paper, editions } = entry;
-    const many = editions.length > 1 && s.editions(editions.length);
-    const partly = task.status === "partial" && s.partly;
-    const state = stateOf(entry);
-    if (state === "reading") return placeOf(entry);
-    const when = publishedOf(task);
-    const from = when ? month(when) : t.kind[task.kind];
-    if (state === "unread" || state === "finished")
-        return line(
-            state === "finished" && s.tags.finished,
-            many,
-            partly,
-            from,
-            state === "unread" && !!paper?.pages && s.pages(paper.pages),
-        );
-    // 步骤已经写在封面的校样上，这里只补封面没有的
-    if (state === "active") return remainingOf(task) || from;
-    if (state === "file") return line(t.kind[task.kind], s.fileOnly);
-    return statusOf(entry);
+/** 封面下的一行。排队已经写在封面的校样上，不再说一遍 */
+export function noteOf(item: Item): string {
+    const { task, paper } = item;
+    const when = monthOf(item);
+    return [
+        task?.status !== "queued" && alertOf(item),
+        when && month(when),
+        !!paper?.pages && s.pages(paper.pages),
+    ]
+        .filter(Boolean)
+        .join(DOT);
+}
+
+/** 读了多少：未读、读到百分之几，或已读 */
+export function readingOf(item: Item): string {
+    const state = stateOf(item);
+    if (state === "reading") return s.progress(readPercent(item));
+    return state === "unread" || state === "finished" ? s.tags[state] : "";
 }
 
 /** 读屏念出的整句 */
-export function spokenOf(entry: Entry, title: string, group = ""): string {
-    const state = stateOf(entry);
+export function spokenOf(item: Item, title: string, group = ""): string {
+    if (!item.task) return [title, alertOf(item)].join(s.of);
+    const { task, editions } = item;
+    const state = stateOf(item);
     return [
         title,
         group,
-        state === "active" ? stepOf(entry.task) : statusOf(entry),
-        state === "failed" && troubleOf(entry.task)?.text,
+        editions.length > 1 && s.editions(editions.length),
+        state === "active" ? stepOf(task) : alertOf(item),
+        state === "failed" && troubleOf(task)?.text,
+        readingOf(item),
     ]
         .filter(Boolean)
         .join(s.of);

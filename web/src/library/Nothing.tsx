@@ -2,12 +2,14 @@
 
 import { Match, Show, Switch } from "solid-js";
 import Link from "../components/Link";
+import Plaque from "../explore/today/Plaque";
 import { listJoin } from "../i18n";
 import { taskStore } from "../stores/tasks";
 import { did } from "../stores/undo";
 import { Empty } from "../ui/controls";
-import { REVIEW, UNFILED, type Desk } from "./desk";
-import { groupOf } from "./shelf";
+import { shelves } from "./cuts";
+import type { Desk } from "./desk";
+import { groupOf, REVIEW, UNFILED } from "./shelf";
 import { s } from "./strings";
 
 export default function Nothing(props: { desk: Desk }) {
@@ -36,14 +38,36 @@ export default function Nothing(props: { desk: Desk }) {
     return (
         <Switch
             fallback={
-                <Empty title={s.empty} text={s.emptyText}>
-                    <Link class="btn-primary" to={{ page: "home" }}>
+                <Plaque
+                    art={{ motif: "strata", hue: 85, seed: 11 }}
+                    design={shelves}
+                    title={s.empty}
+                    text={
+                        desk.outside().length
+                            ? s.emptyKept(desk.outside().length)
+                            : s.emptyText
+                    }
+                >
+                    <Link class="ui-pill solid lg" to={{ page: "home" }}>
                         {s.toTranslate}
                     </Link>
-                    <Link class="btn-ghost" to={{ page: "discover" }}>
-                        {s.toDiscover}
-                    </Link>
-                </Empty>
+                    <Show
+                        when={desk.outside().length}
+                        fallback={
+                            <Link class="ui-pill lg" to={{ page: "charts" }}>
+                                {s.toCharts}
+                            </Link>
+                        }
+                    >
+                        <button
+                            type="button"
+                            class="ui-pill lg"
+                            onClick={() => desk.toggleTag("saved")}
+                        >
+                            {s.toKept}
+                        </button>
+                    </Show>
+                </Plaque>
             }
         >
             <Match when={taskStore.state.loadError && !desk.all().length}>

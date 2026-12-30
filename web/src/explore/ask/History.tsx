@@ -14,6 +14,9 @@ import { Pulse } from "./Process";
 import type { Session } from "./session";
 import { s } from "./strings";
 
+/** 存档读不出来：没有标题，也删不掉，打开能看到原因 */
+const isUnreadable = ({ status }: AskSummary) => status === "unreadable";
+
 export function Threads(props: {
     session: Session;
     threads: readonly AskSummary[];
@@ -38,13 +41,20 @@ export function Threads(props: {
                                         label: s.remove,
                                         icon: "trash",
                                         danger: true,
+                                        disabled: isUnreadable(thread),
                                         run: () =>
                                             void props.session.remove(thread),
                                     },
                                 ])(e)
                             }
                         >
-                            <span>{thread.title}</span>
+                            <span
+                                classList={{ unreadable: isUnreadable(thread) }}
+                            >
+                                {isUnreadable(thread)
+                                    ? s.unreadable
+                                    : thread.title}
+                            </span>
                             <small>
                                 <Show
                                     when={isLive(thread)}
@@ -69,6 +79,24 @@ export function Threads(props: {
     );
 }
 
+/** 一次也没读到问过的内容。不能说成没有问过 */
+export function Unlisted(props: { session: Session }) {
+    return (
+        <Show when={props.session.list.error()}>
+            <p class="ask-aside">
+                {s.loadFailed}{" "}
+                <button
+                    type="button"
+                    class="ui-link"
+                    onClick={() => void props.session.list.refresh()}
+                >
+                    {s.retry}
+                </button>
+            </p>
+        </Show>
+    );
+}
+
 export default function History(props: {
     session: Session;
     open: boolean;
@@ -76,7 +104,7 @@ export default function History(props: {
     onClose(): void;
 }) {
     const [query, setQuery] = createSignal("");
-    const all = () => props.session.list.data()?.threads ?? [];
+    const all = () => props.session.threads() ?? [];
     const hits = createMemo(() => {
         const words = searchWords(query());
         return all().filter(({ title }) => {
@@ -121,18 +149,25 @@ export default function History(props: {
                 />
             </label>
             <Show
-                when={hits().length}
-                fallback={
-                    <p>
-                        {query().trim() ? s.noMatch(query().trim()) : s.nothing}
-                    </p>
-                }
+                when={props.session.list.data()}
+                fallback={<Unlisted session={props.session} />}
             >
-                <Threads
-                    session={props.session}
-                    threads={hits()}
-                    onOpen={props.onClose}
-                />
+                <Show
+                    when={hits().length}
+                    fallback={
+                        <p>
+                            {query().trim()
+                                ? s.noMatch(query().trim())
+                                : s.nothing}
+                        </p>
+                    }
+                >
+                    <Threads
+                        session={props.session}
+                        threads={hits()}
+                        onOpen={props.onClose}
+                    />
+                </Show>
             </Show>
         </Popover>
     );

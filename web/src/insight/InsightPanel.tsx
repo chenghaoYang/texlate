@@ -5,11 +5,11 @@ import { byline, titleOf } from "../explore/papers";
 import { currentLang } from "../i18n";
 import PaperFace from "../paper/PaperFace";
 import { navigate } from "../router";
+import { provideLongText } from "../typography/settings";
 import Sheet from "../ui/Sheet";
 import Title from "../ui/Title";
 import { follow, setColumnOpen } from "./column";
 import Insight from "./Insight";
-import More from "./More";
 import { createReading, type Reading } from "./reading";
 import { s } from "./strings";
 
@@ -41,7 +41,6 @@ function Heading(props: { reading: Reading; title: string }) {
                 >
                     {s.openPaper}
                 </button>
-                <More reading={props.reading} />
             </div>
         </header>
     );
@@ -58,6 +57,8 @@ export default function InsightPanel(props: {
 }) {
     // eslint-disable-next-line solid/reactivity -- 换一篇时由调用方重新挂载
     const reading = createReading(props.id);
+    // 只为把正文用的字体备齐；面板开着时改不了排版，不必留住读到哪一行
+    provideLongText({ text: () => "", hold: (change) => change() });
     return (
         <Sheet
             open
@@ -69,6 +70,7 @@ export default function InsightPanel(props: {
         >
             <Insight
                 reading={reading}
+                away
                 onCite={(target, also) => {
                     follow({ taskId: reading.id, target, also });
                     props.onPage(target.page ?? 1);

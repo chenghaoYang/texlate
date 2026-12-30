@@ -7,12 +7,21 @@ import { currentLang } from "../../i18n";
 import { flyFrom, SNAPPY } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
 import PageHeader from "../../ui/PageHeader";
-import { dragPapers, titleOf } from "../papers";
-import { addPapers, dropPaper, isPicked, papers, web } from "./draft";
-import { Threads } from "./History";
+import { dragPapers, readableTask, titleOf } from "../papers";
+import {
+    addPapers,
+    dropPaper,
+    isPicked,
+    papers,
+    setPapers,
+    web,
+} from "./draft";
+import { Threads, Unlisted } from "./History";
+import { createIdeas, type Idea } from "./ideas";
+import { isOutside } from "./library";
+import Question from "./Question";
 import type { Session } from "./session";
 import { s } from "./strings";
-import { Questions } from "./Turn";
 
 /** 桌上摆几篇、首页列几条 */
 const DESK = 7;
@@ -60,6 +69,31 @@ function Desk(props: { papers: readonly PaperCard[] }) {
     );
 }
 
+/** 点了就只问它说到的那几篇 */
+function Ideas(props: {
+    ideas: Idea[];
+    /** 换成别的一份了，只占着地方 */
+    away?: boolean;
+    onAsk(question: string): void;
+}) {
+    return (
+        <ul class="ask-questions" data-away={props.away || undefined}>
+            <For each={props.ideas}>
+                {(idea) => (
+                    <Question
+                        text={idea.question}
+                        papers={idea.papers}
+                        onAsk={() => {
+                            setPapers(idea.papers);
+                            props.onAsk(idea.question);
+                        }}
+                    />
+                )}
+            </For>
+        </ul>
+    );
+}
+
 export default function Home(props: {
     session: Session;
     library: readonly PaperCard[];
@@ -69,13 +103,17 @@ export default function Home(props: {
     onHistory(): void;
 }) {
     const list = () => props.session.list.data();
-    const threads = () => list()?.threads ?? [];
+    const threads = () => props.session.threads() ?? [];
+    const ideas = createIdeas(list);
     return (
         <>
             <PageHeader
                 title={s.greeting}
                 note={s.reach({
                     picked: papers().length,
+                    outside: papers().filter(
+                        (paper) => isOutside(paper.key) && !readableTask(paper),
+                    ).length,
                     library: props.library.length,
                     web: web(),
                 })}
@@ -86,13 +124,22 @@ export default function Home(props: {
             <Show when={props.library.length > 1}>
                 <Desk papers={props.library.slice(0, DESK)} />
             </Show>
-            <Show when={list()?.suggestions.length}>
+            <Show when={ideas.library().length || ideas.near()}>
                 <section class="ask-section">
                     <h2>{s.ideas}</h2>
-                    <Questions
-                        items={list()!.suggestions}
-                        onAsk={props.onAsk}
-                    />
+                    {/* 换成围着论文的几条时，原来的隐在下面占住高度，后面的不跳 */}
+                    <div class="ask-ideas">
+                        <Ideas
+                            ideas={ideas.library()}
+                            away={!!ideas.near()}
+                            onAsk={props.onAsk}
+                        />
+                        <Show when={ideas.near()} keyed>
+                            {(near) => (
+                                <Ideas ideas={near} onAsk={props.onAsk} />
+                            )}
+                        </Show>
+                    </div>
                 </section>
             </Show>
             <Show when={threads().length}>
@@ -115,17 +162,8 @@ export default function Home(props: {
                     />
                 </section>
             </Show>
-            <Show when={!list() && props.session.list.error()}>
-                <p class="ask-aside">
-                    {s.loadFailed}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.session.list.refresh()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+            <Show when={!list()}>
+                <Unlisted session={props.session} />
             </Show>
         </>
     );

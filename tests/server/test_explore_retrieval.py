@@ -20,6 +20,7 @@ _CORPUS = library(
     paper("bird", "Birds across Continents", "bird"),
     groups={},
 )
+_CARDS = {key: item.card for key, item in _CORPUS.papers.items()}
 
 
 def _first(question: str, **bodies: str) -> str:
@@ -54,12 +55,12 @@ class TestFindingPapers:
 
     def test_a_paper_named_in_the_question_comes_first(self) -> None:
         question = "liteframe 和稀疏注意力有什么关系？"
-        assert named_papers(question, _CORPUS) == ["task:video"]
+        assert named_papers(question, _CARDS) == ["task:video"]
         assert _first(question) == "task:video"
 
     def test_names_match_whole_words_in_any_spacing(self) -> None:
-        assert named_papers("draft-again 怎么做的", _CORPUS) == ["task:spec"]
-        assert named_papers("liteframework 是什么", _CORPUS) == []
+        assert named_papers("draft-again 怎么做的", _CARDS) == ["task:spec"]
+        assert named_papers("liteframework 是什么", _CARDS) == []
 
 
 def _page(heading: str, words: str = "", size: int = 1000) -> str:

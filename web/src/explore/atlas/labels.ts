@@ -5,15 +5,15 @@
 // 写法；每一轮里，此刻就放得下的先放，要等放大以后的后放。
 // 「比例」是每单位世界坐标的像素数。
 
-import { createCells } from "./cells";
+import { createCells, type Rect } from "./cells";
 import type { Box } from "./lenses";
 
 /** 标签的一种写法：短名、全名或小卡片 */
 export interface Form {
     w: number;
     h: number;
-    /** 依次试的位置：左上角相对锚点的偏移，像素 */
-    spots: readonly (readonly [number, number])[];
+    /** 依次试的位置：左上角相对锚点的偏移，像素；第三项越大越不想用 */
+    spots: readonly (readonly [x: number, y: number, handicap?: number])[];
     /** 从这个比例起才用它 */
     from: number;
 }
@@ -32,7 +32,14 @@ export interface Label {
     must?: boolean;
     /** 选中的：别人都给它让位；有自己的底衬，盖住退后的点也读得清 */
     solid?: boolean;
-    /** 岛名：挨着点也行，最后才放，别的字能不压它就不压；放大到要和别人撞上时退场 */
+    /** 全图时就该有的：最先放，宁可压着线也不等 */
+    early?: boolean;
+    /** 离别的字左右、上下至少多远，像素；两块字要的不一样时按大的。缺省 GAP */
+    apart?: readonly [number, number];
+    /**
+     * 岛名：可以挨着点写。不是非写不可时最后才放，别的字能不压它就不压；放大到要和别人
+     * 撞上时退场
+     */
     yields?: boolean;
     /** 只写在这个范围里；缺省是镜头走得到的整个范围 */
     within?: Box;
@@ -69,28 +76,52 @@ interface Block {
     from: number;
     to: number;
     own: number;
-    /** 名字的两头离它再远一点，见 ASIDE */
-    aside: number;
+    /** 别的字左右、上下至少离它多远 */
+    apart: readonly [number, number];
     /** 第几个标签的；点没有 */
     label?: number;
     soft?: boolean;
     faint?: boolean;
 }
 
-/** 标签之间留的空隙；上下层纸有透视差，也由它吸收 */
-const GAP = 4;
-/** 字的两头离别人的点再远一点，才看得出名字是谁的 */
-const ASIDE = 7;
-/** 平时宁可等到放大这么多倍再写，也不压在线上 */
+/** 标签之间、字与线之间留的空隙 */
+const GAP = [4, 4] as const;
+/** 字的两头、上下离别人的点至少这么远，比离自己的点远一倍以上，才看得出名字是谁的 */
+const STRANGER = [11, 8] as const;
+/** 平时宁可等到放大这么多倍再写，也不压在线上；此刻就要看得见的反过来 */
 const PATIENCE = 1.6;
+/** 压着线的一小段，有多不想要这个位置 */
+const PRESSED = 0.03;
 
-/** 两个框在一个方向上重叠的比例区间；从不重叠时是空区间 */
-function clash(d: number, o: number, reach: number): [number, number] {
+/**
+ * 两个框在一个方向上重叠的比例区间；从不重叠时是空区间。d 是两个锚点差多少（世界坐标），
+ * o 是中心各自偏离锚点的差，reach 是半宽之和，像素
+ */
+export function clash(d: number, o: number, reach: number): [number, number] {
     if (Math.abs(d) < 1e-9) return Math.abs(o) < reach ? [0, Infinity] : [1, 0];
     const a = (-reach - o) / d;
     const b = (reach - o) / d;
     return a < b ? [a, b] : [b, a];
 }
+
+/**
+ * 从比例 from 起一直放大，这块字和四周 extra 像素会经过的地方，世界坐标。字的大小不变，
+ * 放大时它向锚点收拢，所以是起初那一块连同锚点
+ */
+const sweep = (
+    { x, y, ox, oy, hw, hh }: Block,
+    from: number,
+    extra: number,
+): Rect => {
+    const left = Math.min(0, ox - hw - extra) / from;
+    const top = Math.min(0, oy - hh - extra) / from;
+    return {
+        x: x + left,
+        y: y + top,
+        w: Math.max(0, ox + hw + extra) / from - left,
+        h: Math.max(0, oy + hh + extra) / from - top,
+    };
+};
 
 /** 从锚点伸出 need 像素，到边界有 room 那么远（世界坐标）：放大到多少才放得下 */
 const fitsFrom = (need: number, room: number): number =>
@@ -100,25 +131,25 @@ const fitsFrom = (need: number, room: number): number =>
  * labels 已按先后排好。floor 是会用到的最小比例，ceiling 是最大比例；frame 是镜头走得到
  * 的范围，靠边的标签翻到里侧，不会伸出去。now 是有焦点时画面停在的比例：名字此刻就要
  * 看得见，宁可压线也不等。返回每个标签的各段，放不下的为空。
+ * 上千个标签要排几十毫秒，所以每放一个就停一下，由调用方决定一帧做多少。
  */
-export function plan(
+export function* plan(
     labels: readonly Label[],
     dots: readonly Dot[],
     floor: number,
     ceiling: number,
     frame: Box = [-Infinity, -Infinity, Infinity, Infinity],
     now?: number,
-): Slot[][] {
+): Generator<void, Slot[][]> {
     const blocks = createCells<Block>(0.08);
-    let widest = 0;
-    let tallest = 0;
     const put = (block: Block): Block => {
-        blocks.add(block, { x: block.x, y: block.y, w: 0, h: 0 });
-        widest = Math.max(widest, Math.abs(block.ox) + block.hw + block.aside);
-        tallest = Math.max(tallest, Math.abs(block.oy) + block.hh);
+        blocks.add(block, sweep(block, Math.max(block.from, floor), 0));
         return block;
     };
-    for (const { x, y, r, own = -1, soft, faint } of dots)
+    /** 每个标签自己的点有多大 */
+    const radius = new Map<number, number>();
+    for (const { x, y, r, own = -1, soft, faint } of dots) {
+        if (own >= 0) radius.set(own, r);
         put({
             x,
             y,
@@ -129,13 +160,18 @@ export function plan(
             from: 0,
             to: Infinity,
             own,
-            aside: soft ? 0 : ASIDE,
+            apart: soft ? GAP : STRANGER,
             soft,
             faint,
         });
+    }
 
-    const blockOf = (label: number, { w, h, spots }: Form, spot: number) => {
-        const { x, y, to = Infinity, own = -1 } = labels[label];
+    const blockOf = (
+        label: number,
+        { w, h, spots }: Form,
+        spot: number,
+    ): Block => {
+        const { x, y, to = Infinity, own = -1, apart = GAP } = labels[label];
         const [left, top] = spots[spot];
         const [ox, oy] = [left + w / 2, top + h / 2];
         return {
@@ -148,7 +184,7 @@ export function plan(
             from: 0,
             to,
             own,
-            aside: 0,
+            apart,
             label,
         };
     };
@@ -162,79 +198,121 @@ export function plan(
             fitsFrom(hh + oy, bottom - y),
         );
     };
-    /** 这一处从哪个比例起、到哪个比例为止不压到任何东西；across 时不管线 */
-    const clear = (
-        mine: Block,
-        from: number,
-        soon: number,
-        across: boolean,
-    ): [number, number] => {
+    /** 离得再远就不用比了 */
+    const reach = Math.max(
+        STRANGER[0],
+        ...labels.map(({ apart = GAP }) => apart[0]),
+    );
+    /**
+     * 这一处哪段比例里不压到任何东西：open 允许压着线，dry 连线也不压；pressed 是 soon
+     * 时压住了多少线
+     */
+    const clear = (mine: Block, from: number, soon: number) => {
         const { solid, yields } = labels[mine.label!];
-        let start = Math.max(from, insideFrom(mine));
-        let end = mine.to;
-        const rx = (Math.abs(mine.ox) + mine.hw + widest + GAP) / from;
-        const ry = (Math.abs(mine.oy) + mine.hh + tallest + GAP) / from;
+        const point = radius.get(mine.own);
+        const open = { from: Math.max(from, insideFrom(mine)), to: mine.to };
+        const dry = { ...open };
+        let pressed = 0;
+        /** 自己的点在哪几段比例里被别的字盖住 */
+        const covered: [number, number][] = [];
         blocks.visit(
-            { x: mine.x - rx, y: mine.y - ry, w: rx * 2, h: ry * 2 },
+            sweep(mine, from, Math.max(point ?? 0, reach)),
             (other) => {
                 if (
                     other.label === mine.label ||
                     (other.own === mine.own && mine.own >= 0) ||
-                    (across && other.soft) ||
                     (solid && other.faint)
                 )
                     return;
-                const close = yields && other.label === undefined;
-                const [ax, bx] = clash(
-                    mine.x - other.x,
+                const [dx, dy] = [mine.x - other.x, mine.y - other.y];
+                const dot = other.label === undefined;
+                if (point !== undefined && !dot && !solid) {
+                    const across = clash(dx, -other.ox, other.hw + point);
+                    const down = clash(dy, -other.oy, other.hh + point);
+                    covered.push([
+                        Math.max(across[0], down[0], other.from),
+                        Math.min(across[1], down[1], other.to),
+                    ]);
+                }
+                const apart = (axis: 0 | 1) =>
+                    !dot
+                        ? Math.max(mine.apart[axis], other.apart[axis])
+                        : yields
+                          ? -2
+                          : other.apart[axis];
+                const across = clash(
+                    dx,
                     mine.ox - other.ox,
-                    mine.hw + other.hw + (close ? -2 : GAP + other.aside),
+                    mine.hw + other.hw + apart(0),
                 );
-                const [ay, by] = clash(
-                    mine.y - other.y,
+                const down = clash(
+                    dy,
                     mine.oy - other.oy,
-                    mine.hh + other.hh + (close ? -2 : GAP),
+                    mine.hh + other.hh + apart(1),
                 );
-                const a = Math.max(ax, ay, other.from);
-                const b = Math.min(bx, by, other.to);
+                const a = Math.max(across[0], down[0], other.from);
+                const b = Math.min(across[1], down[1], other.to);
                 if (a >= b || a >= mine.to) return;
-                if (yields && a > soon) end = Math.min(end, a);
-                else start = Math.max(start, b);
-                return start >= ceiling;
+                if (other.soft && a <= soon && b > soon) pressed += PRESSED;
+                for (const one of other.soft ? [dry] : [open, dry])
+                    if (yields && a > soon) one.to = Math.min(one.to, a);
+                    else one.from = Math.max(one.from, b);
+                return open.from >= ceiling;
             },
         );
-        return [start, end];
+        // 自己的点被盖住时，名字也不写，免得找不到它是谁的
+        for (const one of [open, dry])
+            for (let i = 0; i < covered.length; i++) {
+                const [a, b] = covered[i];
+                if (a > one.from || b <= one.from) continue;
+                one.from = b;
+                i = -1;
+            }
+        return { open, dry, pressed };
     };
 
     const slots: Slot[][] = labels.map(() => []);
     /** 每个标签最近放下的一种写法，换写法时它到此为止 */
     const latest: Block[] = [];
-    const patience = now === undefined ? PATIENCE : 1.05;
-    /** prompt 时只放此刻就放得下、又不压线的 */
+    /** prompt 时只放此刻就放得下的；全图时就该有的以外，也不压线 */
     const place = (label: number, index: number, prompt: boolean) => {
-        const { forms, must, solid, to = Infinity } = labels[label];
+        const { forms, solid, early, to = Infinity } = labels[label];
         const form = forms[index];
+        /** 压住别人也要写的只有最短的写法，展开成更长的照样要等放得下 */
+        const must = labels[label].must && !index;
+        /** 此刻就要看得见 */
+        const urgent = early || now !== undefined;
         const last = slots[label].at(-1);
         const from = Math.max(form.from, floor, last?.from ?? 0);
         const soon = Math.max(from, now ?? floor);
         let best = { spot: 0, from: Infinity, to, cost: Infinity };
-        form.spots.forEach((_, spot) => {
-            const weigh = ([from, to]: [number, number], crossing: boolean) => {
-                // 只有一处可写的，线从底下过也写
-                const cross = crossing && form.spots.length > 1 ? patience : 1;
-                // 别的都一样时，留在原来那一侧
-                const turn = last && spot !== last.spot ? 1.01 : 1;
-                const cost = Math.max(1, from / soon) * cross * turn;
+        for (const [spot, [, , handicap = 0]] of form.spots.entries()) {
+            const weigh = (
+                { from, to }: { from: number; to: number },
+                pressed?: number,
+            ) => {
+                const late = from > soon * 1.001;
+                const cross = pressed !== undefined;
+                const cost =
+                    Math.max(1, from / soon) *
+                    ((urgent ? late : cross) ? PATIENCE : 1) *
+                    (1 + (pressed ?? 0)) *
+                    (1 + handicap) *
+                    // 别的都一样时，留在原来那一侧
+                    (last && spot !== last.spot ? 1.01 : 1);
                 if (cost < best.cost) best = { spot, from, to, cost };
             };
             const mine = blockOf(label, form, spot);
-            const open = clear(mine, from, soon, true);
-            if (open[0] >= ceiling) return;
-            const dry = clear(mine, open[0], soon, false);
-            weigh(open, dry[0] > open[0]);
-            if (dry[0] > open[0]) weigh(dry, false);
-        });
-        if (prompt && !must && !solid && best.cost > 1.02) return;
+            const { open, dry, pressed } = clear(mine, from, soon);
+            // 只有一处可写的，线从底下过也写
+            const crossing = dry.from > open.from && form.spots.length > 1;
+            weigh(open, crossing ? pressed : undefined);
+            if (crossing) weigh(dry);
+            // 不会有更好的了
+            if (best.cost <= 1) break;
+        }
+        const waits = early ? best.from > soon * 1.001 : best.cost > 1.02;
+        if (prompt && !must && !solid && waits) return;
         // 非写不可的，哪一侧都挤时取最早腾出来的那一侧
         const start = must ? from : best.from;
         const end = must ? to : best.to;
@@ -252,24 +330,33 @@ export function plan(
             to: end,
         });
     };
-    // 让位的先占一块虚的，再等别人都放好
-    const late = new Set<number>();
-    labels.forEach(({ yields, must, forms }, label) => {
-        if (!yields || must) return;
-        late.add(label);
-        put({ ...blockOf(label, forms[0], 0), soft: true });
-    });
-    const most = Math.max(0, ...labels.map(({ forms }) => forms.length));
-    for (let index = 0; index < most; index++)
-        for (const prompt of [true, false])
-            labels.forEach(({ forms }, label) => {
-                if (
-                    index < forms.length &&
-                    !late.has(label) &&
-                    slots[label].at(-1)?.form !== index
-                )
-                    place(label, index, prompt);
-            });
-    for (const label of late) place(label, 0, false);
+    /** 轮流放好这几个标签的每种写法 */
+    function* settle(group: number[]) {
+        const most = Math.max(
+            0,
+            ...group.map((label) => labels[label].forms.length),
+        );
+        for (let index = 0; index < most; index++)
+            for (const prompt of [true, false])
+                for (const label of group)
+                    if (
+                        index < labels[label].forms.length &&
+                        slots[label].at(-1)?.form !== index
+                    ) {
+                        place(label, index, prompt);
+                        yield;
+                    }
+    }
+    // 非写不可的先把每种写法都占好，别的字才知道往后也要让开；让位的占一块虚的，
+    // 等别人都放好再说
+    const [musts, rest, late]: number[][] = [[], [], []];
+    labels.forEach(({ yields, must }, label) =>
+        (must ? musts : yields ? late : rest).push(label),
+    );
+    for (const label of late)
+        put({ ...blockOf(label, labels[label].forms[0], 0), soft: true });
+    for (const label of musts) place(label, 0, false);
+    for (const label of rest) if (labels[label].early) place(label, 0, true);
+    for (const group of [musts, rest, late]) yield* settle(group);
     return slots.map((list) => list.filter(({ from, to }) => from < to));
 }

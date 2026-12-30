@@ -374,15 +374,35 @@ class TaskRunner:
             self._src_cache = SourceCache(self.data_dir / "src-cache")
         return self._src_cache
 
-    def bind_resolved_cache_key(  # noqa: PLR0913
+    def cache_key_of(
+        self,
+        row: Mapping[str, Any],
+        secrets: Secrets,
+        base_id: str,
+        ver: int | None,
+    ) -> str:
+        """按任务行记着的模型、选项与配置，算这一版论文的缓存键。"""
+        opts = row_json(row, "options_json")
+        return cache_key_for(
+            arxiv_id=base_id,
+            version=ver,
+            model=str(row["model"]),
+            target_lang=str(row["target_lang"]),
+            api_key=secrets.api_key,
+            source="html" if row["kind"] == "arxiv_html" else "eprint",
+            front_matter=front_matter_of(opts),
+            reasoning_effort=self.reasoning_effort_for(secrets),
+            options=opts,
+            config=row_json(row, "config_json"),
+        )
+
+    def bind_resolved_cache_key(
         self,
         task_id: str,
         row: dict[str, Any],
         secrets: Secrets,
         base_id: str,
         ver: int | None,
-        *,
-        source: str = "eprint",
     ) -> None:
         """钉版后仅更新寻址，继续本任务的解析、翻译与发布，保留完整的可编辑状态。"""
         if row["published_rev"] or row["kind"] not in ("arxiv", "arxiv_html"):
@@ -390,20 +410,7 @@ class TaskRunner:
         stored = row.get("cache_key")
         if not stored:
             return
-        opts = row_json(row, "options_json")
-        effort = self.reasoning_effort_for(secrets)
-        resolved_key = cache_key_for(
-            arxiv_id=base_id,
-            version=ver,
-            model=str(row["model"]),
-            target_lang=str(row["target_lang"]),
-            api_key=secrets.api_key,
-            source=source,
-            front_matter=front_matter_of(opts),
-            reasoning_effort=effort,
-            options=opts,
-            config=row_json(row, "config_json"),
-        )
+        resolved_key = self.cache_key_of(row, secrets, base_id, ver)
         if resolved_key == stored:
             return
         try:
@@ -614,6 +621,7 @@ class TaskRunner:
                 "status": status,
                 "artifacts": artifact_urls(self.store, task_id),
                 "stats": stats,
+                "published_rev": int(cur_row.get("published_rev") or 0),
             },
         )
 

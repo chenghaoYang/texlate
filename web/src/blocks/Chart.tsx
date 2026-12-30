@@ -1,17 +1,27 @@
 // 图的共用外框：结论作标题，下一行是固定位置的读数，再下面是图，末尾是注释与出处。
 // 切换数据表、右键复制和键盘走点都在这里，各种图只管画图形。
 
-import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import {
+    createMemo,
+    createSignal,
+    createUniqueId,
+    For,
+    Show,
+    type JSX,
+} from "solid-js";
 import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
-import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
-import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip, { type About } from "./Cite";
-import { useBlocks } from "./context";
+import { copyImage, copyTable } from "./capture";
+import { reasons, type About, type Doubt } from "./backing";
+import CiteChip from "./Cite";
+import { soleOf, useBlocks } from "./context";
 import { createEntrance } from "./focus";
+import Heading from "./Heading";
+import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import { s } from "./strings";
+import type { DataTable } from "./tables";
 
 /** 指到一点时的读数：数值领头，随后是它是谁、和谁相差多少 */
 export interface Readout {
@@ -27,20 +37,103 @@ interface Origin {
     about?: About;
 }
 
-/** 图下的一行：条件与出处 */
+/** 图下的一行：条件与出处。各处只写了页码的，这里写明是哪一篇 */
 export function Notes(props: Origin) {
-    const found = () => [props.cite ?? []].flat().filter((cite) => cite.found);
+    const blocks = useBlocks();
+    const sole = () => soleOf(blocks());
+    const cited = () => [props.cite ?? []].flat().length > 0;
+    const paper = () => (cited() ? undefined : sole());
     return (
-        <Show when={props.note || found().length}>
+        <Show when={props.note || cited() || paper()}>
             <figcaption class="bk-note">
-                <Inline text={props.note ?? ""} />
-                <CiteChip cite={found()} about={props.about} />
+                <Inline
+                    text={props.note ?? ""}
+                    cite={props.cite}
+                    about={props.about}
+                    named={!!sole() || undefined}
+                />
+                <Show when={paper()}>
+                    {(paper) => (
+                        <>
+                            {" "}
+                            <span class="bk-from">
+                                {s.from("")}
+                                <PaperName paper={paper()} />
+                            </span>
+                        </>
+                    )}
+                </Show>
             </figcaption>
         </Show>
     );
 }
 
+/** 写得太多、只留了前面几项的，说明还有几项 */
+export const Omitted = (props: { count: number }) => (
+    <Show when={props.count}>
+        <p class="bk-note">{s.omitted(props.count)}</p>
+    </Show>
+);
+
+/** 图表里的一个数；没找到出处的画虚下划线 */
+export function Value(props: {
+    doubt: Doubt | undefined;
+    children: JSX.Element;
+}) {
+    const missing = () => props.doubt === "missing";
+    return (
+        <span
+            classList={{ "bk-missing": missing() }}
+            title={missing() ? s.missing : undefined}
+        >
+            {props.children}
+        </span>
+    );
+}
+
+const DOUBTS = ["mismatch", "missing"] as const;
+
+/** 数字旁边的记号是什么意思；没有用到的不说。复制成图片时，读者靠它才看得懂 */
+export function Key(props: { doubts: readonly (Doubt | undefined)[] }) {
+    const used = () => DOUBTS.filter((doubt) => props.doubts.includes(doubt));
+    return (
+        <Show when={used().length}>
+            <p class="bk-note bk-key">
+                <For each={used()}>
+                    {(doubt) => (
+                        <span>
+                            <i class={`bk-${doubt}`}>{s.marks[doubt]}</i>{" "}
+                            {s[doubt]}
+                        </span>
+                    )}
+                </For>
+            </p>
+        </Show>
+    );
+}
+
+/** 数据表里一行的出处；对不上的直接写明 */
+function RowOrigin(props: { cite: Cite | null; beside: readonly string[] }) {
+    const off = (cite: Cite) => reasons({ cites: [cite], about: "number" });
+    return (
+        <Show when={props.cite} fallback={s.missing}>
+            {(cite) => (
+                <>
+                    <CiteChip
+                        cite={cite()}
+                        about="number"
+                        beside={props.beside}
+                        tight
+                    />
+                    {off(cite()) && ` ${off(cite())}`}
+                </>
+            )}
+        </Show>
+    );
+}
+
 export function DataView(props: { data: DataTable; label: string }) {
+    const data = createMemo(() => props.data);
     return (
         <div
             class="bk-data"
@@ -51,19 +144,32 @@ export function DataView(props: { data: DataTable; label: string }) {
             <table>
                 <thead>
                     <tr>
-                        <For each={props.data.columns}>
+                        <For each={data().columns}>
                             {(name) => <th scope="col">{name}</th>}
                         </For>
+                        <Show when={data().sources}>
+                            <th scope="col">{s.source}</th>
+                        </Show>
                     </tr>
                 </thead>
                 <tbody>
-                    <For each={props.data.rows}>
-                        {(row) => (
+                    <For each={data().rows}>
+                        {(row, y) => (
                             <tr>
                                 <th scope="row">{row[0]}</th>
                                 <For each={row.slice(1)}>
                                     {(text) => <td>{text}</td>}
                                 </For>
+                                <Show when={data().sources}>
+                                    {(sources) => (
+                                        <td>
+                                            <RowOrigin
+                                                cite={sources()[y()]}
+                                                beside={row}
+                                            />
+                                        </td>
+                                    )}
+                                </Show>
                             </tr>
                         )}
                     </For>
@@ -81,6 +187,10 @@ interface ChartProps extends Origin {
     rest: JSX.Element | null;
     readout: Readout | undefined;
     data: DataTable;
+    /** 还有几项没有画出来 */
+    omitted?: number;
+    /** 图上的数字各有什么疑问 */
+    doubts?: readonly (Doubt | undefined)[];
     onKey?(e: KeyboardEvent): void;
     onLeave?(): void;
     onBlur?(): void;
@@ -131,9 +241,7 @@ export default function Chart(props: ChartProps) {
             }}
         >
             <header class="bk-chart-head">
-                <h3 id={id} class="ui-headline">
-                    <Title text={props.title} />
-                </h3>
+                <Heading id={id} text={props.title} />
                 <button
                     type="button"
                     class="ui-icon bk-swap"
@@ -150,26 +258,31 @@ export default function Chart(props: ChartProps) {
                 fallback={<DataView data={props.data} label={props.title} />}
             >
                 <Show when={props.rest !== null}>
-                    <p class="bk-read" aria-live="polite">
-                        <Show when={props.readout} fallback={props.rest}>
-                            {(now) => (
-                                <>
-                                    <b>{now().value}</b>{" "}
-                                    <span>{now().name}</span>
-                                    <Show when={now().note}>
-                                        <i>{now().note}</i>
-                                    </Show>
-                                    <Show when={now().cite}>
-                                        {(cite) => (
-                                            <CiteChip
-                                                cite={cite()}
-                                                about="number"
-                                            />
-                                        )}
-                                    </Show>
-                                </>
-                            )}
-                        </Show>
+                    <p class="bk-read">
+                        {/* 只念读数；移开后回到的那句说明不必再念一遍 */}
+                        <span class="bk-reading" aria-live="polite">
+                            <Show when={props.readout}>
+                                {(now) => (
+                                    <>
+                                        <b>{now().value}</b>{" "}
+                                        <span>{now().name}</span>
+                                        <Show when={now().note}>
+                                            <i>{now().note}</i>
+                                        </Show>
+                                        <Show when={now().cite}>
+                                            {(cite) => (
+                                                <CiteChip
+                                                    cite={cite()}
+                                                    about="number"
+                                                    named
+                                                />
+                                            )}
+                                        </Show>
+                                    </>
+                                )}
+                            </Show>
+                        </span>
+                        <Show when={!props.readout}>{props.rest}</Show>
                     </p>
                 </Show>
                 <div
@@ -180,7 +293,7 @@ export default function Chart(props: ChartProps) {
                     tabindex="0"
                     onKeyDown={(e) => {
                         props.onKey?.(e);
-                        if (e.key === "Enter") pick();
+                        if (e.key === "Enter" && !e.defaultPrevented) pick();
                     }}
                     onClick={pick}
                     onPointerLeave={() => props.onLeave?.()}
@@ -190,7 +303,11 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
+            <Omitted count={props.omitted ?? 0} />
             <Notes note={props.note} cite={props.cite} about={props.about} />
+            <Show when={!listed()}>
+                <Key doubts={props.doubts ?? []} />
+            </Show>
         </figure>
     );
 }

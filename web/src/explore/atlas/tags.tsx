@@ -13,6 +13,8 @@ export type Side = "start" | "end" | "middle";
 /** 某种写法在某一处，以及它在哪段比例里显示 */
 export interface Item extends Body {
     id: string;
+    /** 说的是哪样东西：它的几种写法用同一个，同一时刻只写一种 */
+    key: string;
     side: Side;
     /** 左上角相对锚点的偏移，像素 */
     dx: number;
@@ -51,10 +53,15 @@ export interface Tags {
 const FADE = 120;
 /** 已经显示的标签多留一点余地，停在临界处不会来回闪 */
 const SLACK = 0.97;
+/** 一帧里最多新写出几个字，其余的下一帧接着写，放大时不会停顿 */
+const BATCH = 8;
+/** 小卡片要画一张封面，一张顶这么多个字 */
+const COVER = 5;
 /** 直接写在图上、没有底衬的几种 */
 const BARE = /^(place-.|word|paper)$/;
 
-export function createTags(host: HTMLElement): Tags {
+/** 一帧写不完时调用 again，要求再来一帧 */
+export function createTags(host: HTMLElement, again: () => void): Tags {
     const live = new Map<string, Live>();
 
     const write = (one: Live) => {
@@ -137,8 +144,12 @@ export function createTags(host: HTMLElement): Tags {
     return {
         follow(items, scale, room) {
             const seen = new Set<string>();
+            /** 写着的是哪些东西；旧的写法还留着时，新的先等一等 */
+            const told = new Set<string>();
             const bare: Rect[] = [];
+            let fresh = 0;
             for (const item of items) {
+                if (told.has(item.key)) continue;
                 const old = live.get(item.id);
                 const slack = old && !old.leaving ? SLACK : 1;
                 if (scale < item.from * slack || scale >= item.to / slack)
@@ -153,12 +164,15 @@ export function createTags(host: HTMLElement): Tags {
                         (x + item.w < room.x || x > room.x + room.w))
                 )
                     continue;
+                if (!old && (fresh += item.tile ? COVER : 1) > BATCH) continue;
                 show(item, at);
                 seen.add(item.id);
+                told.add(item.key);
                 if (BARE.test(item.look))
                     bare.push({ x, y, w: item.w, h: item.h });
             }
             for (const [id, one] of live) if (!seen.has(id)) leave(id, one);
+            if (fresh > BATCH) again();
             return bare;
         },
         at(px, py) {

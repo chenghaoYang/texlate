@@ -1,0 +1,874 @@
+/* 重排阅读的版面。字体、字号、行高这些取自 --font-read 与 --type-*，由 typography/publish.ts
+   按用户选的预设写好；这里的尺寸都从正文字号算起，换一套字体、改一次字号，整页一起变。
+   登记成长度的几个变量在 .read-page 上算出像素值再往下传，小字号的图注里引用的也是正文的那个数。 */
+
+@property --read-em {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 18px;
+}
+@property --read-lh {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 32px;
+}
+@property --read-column {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 684px;
+}
+@property --read-bleed {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
+@property --read-gutter {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 54px;
+}
+
+.read-type {
+    /* 几倍行高。每一级字号可以各写各的，缺省与正文相同 */
+    --read-line: var(--type-line);
+
+    --read-paper: var(--page-bg-color, var(--paper));
+    --read-ink: var(--page-fg, var(--ink));
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 82%, var(--read-paper));
+    --read-rule: color-mix(in srgb, var(--read-ink) 16%, transparent);
+    --read-wash: color-mix(in srgb, var(--read-ink) 4%, transparent);
+    --read-link: color-mix(
+        in srgb,
+        var(--page-accent, var(--accent-text)) 78%,
+        var(--read-ink)
+    );
+
+    color: var(--read-ink);
+    font-family: var(--font-read);
+    font-weight: var(--type-weight);
+    letter-spacing: var(--type-track);
+    text-autospace: normal;
+    line-break: strict;
+    overflow-wrap: break-word;
+    font-synthesis: none;
+    -webkit-font-smoothing: auto;
+}
+[data-page-theme="dark"] .read-type {
+    /* 深底上的浅色字会显得过粗 */
+    font-weight: var(--type-weight-night);
+    -webkit-font-smoothing: antialiased;
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 78%, var(--read-paper));
+}
+
+/* ---------- 页面 ---------- */
+
+.pane-reading {
+    background: var(--read-paper);
+}
+.read-scroll {
+    position: absolute;
+    inset: 0;
+    /* 普通的块里，WebKit 会把选中的几段之间和两边直到窗口边上都涂上底色；网格里只涂文字。
+       列宽写死，不然窄窗口里一张放不下的表会把整列撑宽 */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow: hidden auto;
+    container-type: inline-size;
+    outline: none;
+}
+.read-page {
+    --read-pad: clamp(20px, 5cqw, 48px);
+    --read-em: 1em;
+    --read-lh: round(nearest, calc(var(--read-line) * 1em), 1px);
+    --read-column: calc(var(--type-measure) * 1em);
+    --read-bleed: clamp(
+        0px,
+        calc((100cqw - var(--read-column)) / 2 - var(--read-pad)),
+        calc(var(--read-column) * 0.125)
+    );
+    inline-size: min(100% - 2 * var(--read-pad), var(--read-column));
+    margin-inline: auto;
+    padding-block: 72px 45vh;
+    font-size: var(--type-size);
+    line-height: var(--read-lh);
+    hanging-punctuation: first allow-end;
+    /* 目标那一段还没排到时先不露面，只看见骨架 */
+    visibility: hidden;
+}
+.read-page.ready {
+    visibility: visible;
+}
+:where(.read-page)
+    :where(p, h1, h2, h3, h4, h5, h6, ul, ol, figure, blockquote, pre) {
+    margin: 0;
+    padding: 0;
+}
+
+/* 每一级字号各算各的行高 */
+.read-type
+    :is(
+        h1,
+        h2,
+        h3,
+        h4,
+        h5,
+        h6,
+        p[lang|="en"],
+        table,
+        .read-kicker,
+        .read-original,
+        .read-authors,
+        .read-abstract,
+        .read-cap,
+        .read-sub,
+        .read-notes,
+        .read-lines,
+        .read-code
+    ) {
+    line-height: round(nearest, calc(var(--read-line) * 1em), 1px);
+}
+
+/* ---------- 两种语言 ---------- */
+
+.read-type[data-view="zh"] .read-pair:not(.open) > [lang|="en"],
+.read-type[data-view="en"] .read-pair > [lang|="zh"],
+.read-type[data-view="en"] .read-by[data-in="zh"],
+.read-type:not([data-view="en"]) .read-by[data-in="en"] {
+    display: none;
+}
+.read-type [lang|="en"] {
+    font-family: var(--font-read-en);
+}
+.read-type p[lang|="en"] {
+    --read-line: var(--type-line-en);
+    hyphens: var(--type-hyphens);
+    -webkit-hyphenate-limit-before: 3;
+    -webkit-hyphenate-limit-after: 3;
+    -webkit-hyphenate-limit-lines: 2;
+    text-wrap: pretty;
+}
+
+/* 对照：译文是主，原文小一点、淡一点，紧跟在后面 */
+.read-type:is([data-view="pair"], [data-view="side"]) {
+    --type-gap: 1;
+    --type-indent: 0;
+}
+.read-type:is([data-view="pair"], [data-view="side"])
+    .read-pair
+    > [lang|="en"] {
+    color: var(--read-ink-2);
+    font-size: calc(var(--type-second) * 1em);
+}
+.read-type:is([data-view="pair"], [data-view="side"])
+    .read-pair
+    > :is(p, div)[lang|="en"] {
+    margin-block-start: calc(0.35 * var(--read-lh));
+}
+/* 标题和表格里的原文另起一行，不与译文抢 */
+.read-type:is([data-view="pair"], [data-view="side"])
+    :is(.read-h, .read-box-title, :is(th, td).read-pair)
+    > [lang|="en"] {
+    display: block;
+    font-weight: var(--type-weight);
+}
+.read-type:is([data-view="pair"], [data-view="side"])
+    :is(.read-h, .read-box-title)
+    > [lang|="en"] {
+    font-size: 0.8em;
+}
+/* 左右对照要放得下两栏，放不下就照上下对照排。表格的格子始终是格子，原文写在它下一行 */
+@container (min-width: 940px) {
+    .read-type[data-view="side"] .read-page {
+        --read-column: 64em;
+        --read-gutter: calc(var(--read-em) * 3);
+    }
+    .read-type[data-view="side"] .read-pair:not(:where(th, td)) {
+        display: grid;
+        /* 左边有缩进时右栏补上一半，整页的右栏才在一条线上 */
+        grid-template-columns:
+            minmax(0, 1fr)
+            calc(50% + (var(--read-in, 0px) - var(--read-gutter)) / 2);
+        column-gap: var(--read-gutter);
+        align-items: first baseline;
+    }
+    .read-type[data-view="side"] .read-pair > :is(p, div)[lang|="en"] {
+        margin-block-start: 0;
+    }
+    .read-type[data-view="side"] .read-list {
+        --read-in: 1.5em;
+    }
+    .read-type[data-view="side"] .read-list .read-list {
+        --read-in: 3em;
+    }
+    .read-type[data-view="side"] .read-notes {
+        --read-in: 2.4em;
+    }
+    /* 编号与标题同在左栏 */
+    .read-type[data-view="side"] .read-h.read-pair {
+        grid-template-columns:
+            auto minmax(0, 1fr)
+            calc(50% - var(--read-gutter) / 2);
+        column-gap: 0;
+    }
+    .read-type[data-view="side"] .read-h > [lang|="zh"] {
+        grid-area: 1 / 2;
+        padding-inline-end: var(--read-gutter);
+    }
+    .read-type[data-view="side"] .read-h > [lang|="en"] {
+        grid-area: 1 / 3;
+    }
+}
+
+/* ---------- 题头 ---------- */
+
+.read-head {
+    padding-block-end: calc(var(--read-em) * 1.6);
+}
+.read-kicker {
+    display: flex;
+    gap: 1.2em;
+    --read-line: 1.5;
+    margin-block-end: calc(var(--read-em) * 1.1);
+    color: var(--read-ink-2);
+    font-size: 0.78em;
+    font-family: var(--font-read-en);
+}
+.read-kicker a {
+    color: inherit;
+    text-decoration: none;
+}
+.read-kicker a:hover {
+    text-decoration: underline;
+}
+.read-title {
+    --read-line: 1.35;
+    font-family: var(--type-head);
+    font-size: 1.78em;
+    font-weight: var(--type-weight-title);
+    text-wrap: balance;
+}
+.read-title[lang|="en"] {
+    --read-line: 1.25;
+}
+.read-original {
+    --read-line: 1.4;
+    margin-block-start: calc(var(--read-em) * 0.7);
+    color: var(--read-ink-2);
+    text-wrap: balance;
+}
+.read-authors {
+    --read-line: 1.5;
+    margin-block-start: calc(var(--read-em) * 0.9);
+    color: var(--read-ink-2);
+    font-size: 0.83em;
+}
+.read-more {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--read-link);
+    font: inherit;
+    cursor: pointer;
+}
+
+/* ---------- 段落 ---------- */
+
+.read-type p {
+    text-align: start;
+}
+.read-type[data-align="justify"] .read-body p,
+.read-type[data-align="han"] .read-body p[lang|="zh"] {
+    text-align: justify;
+}
+.read-type p[lang|="zh"] {
+    text-indent: calc(var(--type-indent) * 1em);
+}
+.read-type .cont > p[lang|="zh"],
+.read-type .read-p.cont > :first-child > p[lang|="zh"] {
+    text-indent: 0;
+}
+.read-p + .read-p,
+.read-p + .read-list,
+.read-list + .read-p,
+.read-type
+    :is(.read-theorem, .read-proof, .read-quote, .read-box, li > div)
+    > *
+    + * {
+    margin-block-start: calc(var(--type-gap) * var(--read-lh));
+}
+.read-lead {
+    margin-inline-end: 1em;
+    font-family: var(--type-head);
+    font-weight: var(--type-weight-bold);
+}
+[lang|="en"] > .read-lead {
+    font-family: inherit;
+    margin-inline-end: 0.6em;
+}
+/* 中文的强调换成楷体，与译文 PDF 一致。着重号会把行距撑开，整句强调时也太密 */
+.read-em {
+    font-family: var(--type-em);
+    font-style: normal;
+}
+.read-caps {
+    font-variant-caps: small-caps;
+}
+.read-type :is(strong, b) {
+    font-weight: var(--type-weight-bold);
+}
+.read-type code,
+.read-raw {
+    font-family: var(--font-mono);
+    font-size: calc(var(--type-code) * 1em);
+    letter-spacing: 0;
+    text-autospace: no-autospace;
+    hanging-punctuation: none;
+}
+/* 代码和网址里多一个连字符就是另一个名字 */
+.read-type :is(code, .read-link) {
+    hyphens: manual;
+}
+.read-raw {
+    color: var(--read-ink-2);
+    white-space: pre-wrap;
+}
+
+/* ---------- 标题 ---------- */
+
+.read-h {
+    font-family: var(--type-head);
+    font-weight: var(--type-weight-head);
+    text-wrap: balance;
+    hanging-punctuation: none;
+    break-after: avoid;
+}
+.read-h[data-level="1"] {
+    --read-line: 1.4;
+    margin-block: calc(var(--read-em) * 2.6) calc(var(--read-em) * 0.8);
+    font-size: 1.33em;
+}
+.read-h[data-level="2"] {
+    --read-line: 1.5;
+    margin-block: calc(var(--read-em) * 1.9) calc(var(--read-em) * 0.5);
+    font-size: 1.11em;
+}
+.read-h:not([data-level="1"], [data-level="2"]) {
+    margin-block: calc(var(--read-em) * 1.4) calc(var(--read-em) * 0.3);
+    font-size: 1em;
+}
+.read-no {
+    margin-inline-end: 0.7em;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ---------- 引文、交叉引用、脚注号 ---------- */
+
+.read-type :is(.cite-ref, .read-ref, .read-link, .read-note a) {
+    color: var(--read-link);
+    text-decoration: none;
+    cursor: pointer;
+}
+.read-type :is(.cite-ref, .read-ref, .read-link):hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+.read-cite {
+    font-variant-numeric: lining-nums tabular-nums;
+}
+/* 三条以上可以在逗号后面断开，整组不断会把上一行拉得很稀 */
+.read-ref.whole,
+.read-cite:not(:has(> :nth-child(3))) {
+    white-space: nowrap;
+}
+.read-type sup,
+.read-type sub {
+    font-size: 0.75em;
+    line-height: 0;
+}
+.read-note a {
+    padding: 0.3em 0.2em;
+}
+
+/* ---------- 公式 ---------- */
+
+.read-type .katex {
+    font-size: calc(var(--type-math) * 1em);
+    letter-spacing: 0;
+    text-autospace: no-autospace;
+    hanging-punctuation: none;
+}
+/* 公式内部用不到这几个随字号变的变量，在门口断开，理由见 typography/publish.ts */
+.read-type .katex > * {
+    --read-line: initial;
+    --read-lh: initial;
+    --read-em: initial;
+    --read-column: initial;
+    --read-bleed: initial;
+    --read-gutter: initial;
+}
+.read-math {
+    margin-block: 0.9em;
+    overflow: auto hidden;
+    font-size: calc(var(--fit, 1) * 1em);
+    scrollbar-width: none;
+}
+.read-math .katex-display {
+    margin: 0;
+    padding-block: 0.25em;
+}
+/* 公式居中，编号贴着右边。放不下时公式先往左让，不和编号压在一起 */
+.read-math .katex-html:has(> .read-formula) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    align-items: baseline;
+}
+.read-formula {
+    grid-column: 2;
+}
+.read-math .katex-display > .katex > .katex-html > .katex-tag {
+    position: static;
+    grid-column: 3;
+    padding-inline-start: 1.5em;
+    text-align: end;
+}
+.read-math.wide,
+.read-frame.wide,
+.read-rows.wide {
+    margin-inline: calc(-1 * var(--read-bleed));
+}
+
+/* ---------- 图表 ---------- */
+
+.read-float {
+    margin-block: calc(var(--read-em) * 2);
+    /* 自己写上纸色，图里的白底才能融进来；浏览器会把半透明的一层单独画 */
+    background: var(--read-paper);
+}
+.read-rows {
+    display: grid;
+    gap: calc(var(--read-em) * 0.9);
+    justify-items: center;
+}
+.read-row {
+    display: flex;
+    justify-content: center;
+    gap: calc(var(--read-em) * 0.9);
+    inline-size: min(100%, calc(var(--ratio) * 72vh), var(--natural));
+}
+.read-panel {
+    flex: 1 1 0;
+    min-inline-size: 0;
+}
+.read-shots {
+    display: flex;
+    gap: 8px;
+}
+.read-image {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    inline-size: 100%;
+    block-size: auto;
+}
+.read-cap {
+    --read-line: 1.6;
+    margin-block-start: calc(var(--read-em) * 0.8);
+    font-size: 0.83em;
+}
+.read-float:not([data-kind="figure"]) > .read-cap {
+    margin-block: 0 calc(var(--read-em) * 0.7);
+}
+.read-type .read-cap [lang|="en"] {
+    --read-line: 1.5;
+}
+.read-cap-no {
+    margin-inline-end: 1em;
+    font-weight: var(--type-weight-bold);
+}
+[lang|="en"] > .read-cap-no {
+    margin-inline-end: 0.6em;
+}
+.read-sub {
+    --read-line: 1.5;
+    margin-block-start: 0.5em;
+    font-size: 0.78em;
+    text-align: center;
+    text-wrap: balance;
+}
+
+.read-frame {
+    overflow: auto hidden;
+    outline-offset: 2px;
+}
+/* 没有表注的表直接排在正文里 */
+.read-body > .read-frame {
+    margin-block: calc(var(--read-em) * 2);
+}
+.read-frame > table {
+    --read-line: 1.5;
+    margin-inline: auto;
+    border-collapse: collapse;
+    border-block: 1.5px solid var(--read-ink);
+    font-size: calc(var(--fit, 1) * 0.83em);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.read-frame thead {
+    border-block-end: 0.75px solid var(--read-ink);
+}
+.read-frame :is(th, td) {
+    max-inline-size: 26em;
+    padding: 0.36em 0.7em;
+    font-weight: inherit;
+    vertical-align: middle;
+}
+.read-frame :is(.number, .short) {
+    white-space: nowrap;
+}
+.read-frame.tight :is(th, td) {
+    padding-inline: 0.5em;
+}
+.read-frame.tight .short {
+    white-space: normal;
+    word-break: keep-all;
+}
+/* 横着滑的表：右边一直用到窗口边上，第一列留在原处，后面还有内容时右缘淡出 */
+@property --read-more {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+}
+@keyframes read-more {
+    from,
+    96% {
+        --read-more: 0;
+    }
+}
+.read-frame.slides {
+    margin-inline-end: calc(
+        -1 * max(0px, (100cqw - var(--read-column)) / 2 - var(--read-pad))
+    );
+    animation: read-more linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+    mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+}
+.read-frame.slides > table {
+    margin-inline: 0 auto;
+}
+.read-frame.slides .first:not([colspan]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--read-paper);
+    background-clip: padding-box;
+}
+/* 横跨整张表的小标题，文字也留在原处 */
+.read-frame.slides .first[colspan] > * {
+    position: sticky;
+    inset-inline-start: 0.7em;
+}
+.measuring .read-frame > table,
+.measuring.read-frame > table {
+    inline-size: max-content;
+}
+.read-frame th {
+    font-weight: var(--type-weight-bold);
+}
+.read-frame tr.rule {
+    border-block-start: 0.75px solid var(--read-rule);
+}
+.read-frame .under {
+    border-block-end: 0.75px solid var(--read-ink);
+}
+.read-frame .tint {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+/* ---------- 列表、定理、引文、文本框 ---------- */
+
+.read-list {
+    list-style: none;
+}
+.read-list > li {
+    display: grid;
+    grid-template-columns: 1.5em minmax(0, 1fr);
+}
+.read-list > li + li {
+    margin-block-start: calc(0.3 * var(--read-lh));
+}
+.read-list > li.named {
+    grid-template-columns: minmax(0, 1fr);
+}
+.read-list > li.named > .read-mark {
+    display: none;
+}
+.read-mark {
+    font-family: var(--font-read-en);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.read-theorem,
+.read-proof {
+    margin-block: calc(var(--read-lh) * 0.9);
+}
+.read-quote {
+    margin-block: calc(var(--read-lh) * 0.8);
+    padding-inline: 2em;
+    font-size: 0.94em;
+}
+.read-box {
+    margin-block: calc(var(--read-lh) * 0.9);
+    padding: 1em 1.2em;
+    border: 0.75px solid var(--read-rule);
+    border-radius: 8px;
+    background: var(--read-wash);
+    font-size: 0.94em;
+}
+.read-box-title {
+    font-weight: var(--type-weight-bold);
+}
+.read-abstract {
+    --read-line: 1.75;
+    margin-block: calc(var(--read-em) * 0.4) calc(var(--read-em) * 1.8);
+    padding-block: calc(var(--read-em) * 1.4);
+    border-block: 0.75px solid var(--read-rule);
+    font-size: 0.94em;
+}
+.read-abstract-title {
+    margin-block-end: calc(var(--read-em) * 0.4);
+    font-family: var(--type-head);
+    font-size: 1em;
+    font-weight: var(--type-weight-bold);
+}
+
+/* ---------- 代码与算法 ---------- */
+
+.read-code {
+    --read-line: 1.45;
+    margin-block: 1em;
+    padding: 1em 1.2em;
+    border-radius: 8px;
+    background: var(--read-wash);
+    font-family: var(--font-mono);
+    font-size: calc(var(--type-code) * 0.92em);
+    letter-spacing: 0;
+    /* 多半是提示词和短程序，折行比横着拖更好读 */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-autospace: no-autospace;
+    hanging-punctuation: none;
+}
+.read-code code {
+    font-size: 1em;
+}
+/* 文本框里已经有一层底色 */
+.read-box > .read-code {
+    margin-block: 0.4em;
+    padding: 0;
+    background: none;
+}
+.read-lines {
+    --read-line: 1.6;
+    padding-block: 0.7em;
+    border-block: 0.75px solid var(--read-ink);
+    font-size: 0.83em;
+    list-style: none;
+}
+.read-lines > li {
+    display: flex;
+    gap: 0.8em;
+    padding-inline-start: calc(var(--depth, 0) * 1.4em);
+}
+.read-lines > li > i {
+    flex: none;
+    inline-size: 1.6em;
+    margin-inline-start: calc(var(--depth, 0) * -1.4em);
+    margin-inline-end: calc(var(--depth, 0) * 1.4em);
+    color: var(--read-ink-2);
+    font-style: normal;
+    text-align: end;
+}
+.read-remark {
+    margin-inline-start: auto;
+    color: var(--read-ink-2);
+}
+
+/* ---------- 脚注与参考文献 ---------- */
+
+.read-notes {
+    --read-line: 1.6;
+    display: grid;
+    gap: 0.5em;
+    margin-block: calc(var(--read-lh) * 1.2);
+    color: var(--read-ink-2);
+    font-size: 0.78em;
+    list-style: none;
+}
+.read-body > .read-notes::before {
+    content: "";
+    inline-size: 6em;
+    margin-block-end: 0.4em;
+    border-block-start: 0.75px solid var(--read-rule);
+}
+.read-notes > li {
+    display: grid;
+    grid-template-columns: 2.4em minmax(0, 1fr);
+}
+.read-notes > li > div {
+    min-inline-size: 0;
+}
+.read-references > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    margin-block: calc(var(--read-em) * 2.6) calc(var(--read-em) * 0.8);
+    font-size: 1.33em;
+    list-style: none;
+    cursor: pointer;
+}
+.read-references > summary::-webkit-details-marker {
+    display: none;
+}
+.read-count {
+    color: var(--read-ink-2);
+    font-size: 0.6em;
+    font-weight: 400;
+}
+
+/* ---------- 焦点模式 ---------- */
+
+/* 淡的几份上面盖一层半透的纸色。用 opacity 做过渡的话，WebKit 要给几百份各建一层，开关时会顿一下 */
+.read-unit {
+    position: relative;
+}
+.read-unit::after {
+    content: "";
+    position: absolute;
+    /* 右边盖到窗口边上，宽表会伸到那里；左边只到伸得最远的图，再过去是目录 */
+    inset: 0 calc(-1 * max(var(--read-pad), (100cqw - var(--read-column)) / 2))
+        0 calc(-1 * var(--read-bleed) - 12px);
+    pointer-events: none;
+    transition: background-color 0.24s ease-out;
+}
+[data-focus] .read-unit:not(.read-now)::after {
+    background-color: color-mix(in srgb, var(--read-paper) 55%, transparent);
+}
+/* 单独的一张表自己会横着滑，盖不住，整张变淡 */
+.read-frame.read-unit::after {
+    content: none;
+}
+[data-focus] .read-frame.read-unit:not(.read-now, :hover) {
+    opacity: 0.45;
+}
+/* 边读边看的图，指上去就清楚；用键盘走到淡的一份里也是 */
+[data-focus] .read-float.read-unit:hover::after,
+[data-focus] .read-unit:has(:focus-visible)::after {
+    background-color: transparent;
+}
+[data-focus] > .read-toc {
+    opacity: 0.55;
+}
+[data-focus] > .read-toc:is(:hover, :focus-within) {
+    opacity: 1;
+}
+
+/* ---------- 目录与进度 ---------- */
+
+.read-toc {
+    position: absolute;
+    inset-block: 72px 24px;
+    inset-inline-end: calc(100% - var(--room) + 24px);
+    inline-size: min(200px, var(--room) - 40px);
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+    font: 400 12px/1.5 var(--font-ui);
+    color: var(--read-ink-2);
+    transition: opacity var(--fade);
+}
+.read-toc-list {
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: auto;
+}
+.read-toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.read-toc button {
+    display: flex;
+    gap: 0.6em;
+    inline-size: 100%;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
+}
+.read-toc li[data-level="2"] button {
+    padding-inline-start: 24px;
+}
+.read-toc button:hover {
+    background: var(--fill-3);
+    color: var(--read-ink);
+}
+.read-toc button[aria-current] {
+    color: var(--read-ink);
+    font-weight: 600;
+}
+.read-toc-no {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+.read-progress {
+    margin: 10px 8px 0;
+    color: var(--page-fg-3);
+    font-variant-numeric: tabular-nums;
+}
+.read-toc:not(.roomy) {
+    display: none;
+}
+
+/* ---------- 还没排好、排不出来 ---------- */
+
+.read-wait {
+    position: absolute;
+    inset: 96px 0 auto;
+    inline-size: min(100% - 48px, 684px);
+    margin-inline: auto;
+    display: grid;
+    gap: 18px;
+}
+.read-wait i {
+    block-size: 14px;
+    border-radius: 7px;
+    background: var(--read-wash);
+}
+.read-wait i:first-child {
+    inline-size: 72%;
+    block-size: 30px;
+    margin-block-end: 28px;
+}
+.read-wait i:last-child {
+    inline-size: 46%;
+}
+.read-stop {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+}

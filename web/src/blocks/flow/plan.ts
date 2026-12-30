@@ -2,8 +2,7 @@
 // 又窄又有分支时，说明按顺序列在图下。
 
 import type { FlowBlock } from "../../api/client";
-import { titleWords } from "../../text/typeset";
-import { textWidth } from "../plot";
+import { linesIn, textWidth } from "../plot";
 import { layoutFlow, type Box, type FlowLayout } from "./layout";
 import { layersOf } from "./rank";
 import { labelWidth } from "./words";
@@ -39,30 +38,23 @@ export const labelIn = (label: string, width: number): string =>
             : word,
     );
 
-/** 名字按词折行时占几行；一个词比一行还长时照样占满几行 */
-function linesOf(label: string, width: number): number {
-    const room = width - PAD_X;
-    let lines = 1;
-    let used = 0;
-    for (const word of titleWords(labelIn(label, width)).flatMap(
-        (part) => part.match(/\s*[^\s\u200b]+/gu) ?? [],
-    )) {
-        const wide = textWidth(word, FONT);
-        if (used && used + wide > room) {
-            lines++;
-            used = 0;
-        }
-        lines += Math.max(0, Math.ceil(wide / room) - 1);
-        used += wide > room ? wide % room : wide;
-    }
-    return lines;
-}
+/** 名字里最长的一个词有多宽；节点放不下它，就会从词的中间断开 */
+const longest = (label: string): number =>
+    Math.max(
+        0,
+        ...(labelIn(label, 0).match(/[^\s\u200b\p{Script=Han}]+/gu) ?? []).map(
+            (word) => textWidth(word, FONT),
+        ),
+    );
 
 /** 名字按给定宽度折行后的尺寸 */
 const boxOf = ({ id, label }: Node, width: number): Box => ({
     id,
     width,
-    height: Math.min(linesOf(label, width), 4) * LINE + PAD_Y,
+    height:
+        Math.min(linesIn(labelIn(label, width), width - PAD_X, FONT), 4) *
+            LINE +
+        PAD_Y,
 });
 
 export interface FlowPlan {
@@ -91,6 +83,11 @@ export function planFlow(block: FlowBlock, width: number): FlowPlan {
         92,
         156,
     );
+    // 横排时节点至少这么宽，再窄就挤了，或者会把长词断开
+    const least = Math.min(
+        natural,
+        Math.max(96, ...block.nodes.map(({ label }) => longest(label) + PAD_X)),
+    );
     // 连线上写着字时，线要长到放得下它
     const word = Math.max(
         0,
@@ -108,10 +105,8 @@ export function planFlow(block: FlowBlock, width: number): FlowPlan {
         ...block.nodes.map((node) => textWidth(node.detail, NOTE_FONT) / note),
     );
     const across = detailed
-        ? pitch - gap >= Math.min(natural, 96) &&
-          note >= NOTE_MIN &&
-          lines <= NOTE_LINES
-        : layers * Math.min(natural, 96) + (layers - 1) * gap <= width;
+        ? pitch - gap >= least && note >= NOTE_MIN && lines <= NOTE_LINES
+        : layers * least + (layers - 1) * gap <= width;
     if (across) {
         const node = Math.floor(Math.min(natural, pitch - gap));
         return {

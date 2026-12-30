@@ -2,12 +2,13 @@
 // 这里从页面上读回来。
 
 import type { Paper } from "./chart";
-import { breakLines, forgetWidths } from "./text";
+import { breakLines } from "./text";
 
 export type Look =
     | "place-l"
     | "place-m"
     | "place-s"
+    | "field"
     | "row"
     | "word"
     | "paper"
@@ -46,7 +47,7 @@ export interface Wording {
         rows: number,
         notes?: readonly string[],
     ): Body;
-    /** 换了字体或色板，重新量 */
+    /** 换了字体或色板，字号字体重新从样式里读 */
     forget(): void;
 }
 
@@ -94,9 +95,6 @@ export function createWording(host: HTMLElement): Wording {
                     down * 2,
             };
         },
-        forget() {
-            styles.clear();
-            forgetWidths();
-        },
+        forget: () => styles.clear(),
     };
 }

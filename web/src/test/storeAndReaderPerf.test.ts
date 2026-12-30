@@ -4,7 +4,7 @@
 //   2. readerStore refsSig 稳定性（单段重译不清空 refMeta、不重打 POST /api/refs/lookup）
 //   3. HtmlPane buildCiteUsageMapCached WeakMap 缓存（500 段仅重解析变动 1 段）
 //   4. taskStore / mergeRichTask：error.message 防截断保护、pollListWanted 单批归并保引用、taskByArxiv O(1) 索引
-//   5. home/health fetchHealthShared 并发去重（finally 释放，绝不永久缓存失败）
+//   5. stores/health askHealth 并发去重（失败不缓存，下次照样再问）
 //   6. App.tsx prefetchReader 幂等按需预取
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,23 +14,26 @@ import {
     api,
     ApiError,
     type DualChunk,
+    type Health,
     type ReaderInfo,
     type TaskSnapshot,
 } from "../api/client";
-import { createHomeHealth, fetchHealthShared } from "../home/health";
 import { buildCiteUsageMapCached } from "../reader/panes/HtmlPane";
 import { createReaderStore, mergeRichTask } from "../reader/state/readerStore";
+import { askHealth, health } from "../stores/health";
 import { settingsStore } from "../stores/settings";
 import { mergeTaskError, POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { snap } from "./fakes";
 
-const localHealth = {
+const localHealth: Health = {
     ok: true,
     version: "1.0",
     commit: "abc",
     started_at: "2026-01-01T00:00:00Z",
     data_dir: "/tmp",
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: ["claude"],
+    finder: true,
 };
 
 function deferred<T>() {
@@ -69,6 +72,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         );
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
         vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
+        vi.spyOn(api, "putPosition").mockResolvedValue(undefined as never);
         vi.spyOn(globalThis, "fetch").mockReturnValue(dualDef.promise);
 
         let dispose!: () => void;
@@ -88,6 +92,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             alignment: { kind: "pages" },
             documents: {
                 original: { url: "/en.pdf", version: "v1", pages: 2 },
+                translated: { url: "/zh.pdf", version: "v1", pages: 2 },
             },
             reading: { mode: "translated", zoom: "125%", sync: false },
         });
@@ -464,7 +469,11 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
             status: "ok",
         };
         vi.spyOn(api, "snapshot").mockResolvedValue(
-            snap("t_sig", { status: "done", published_rev: 1 }),
+            snap("t_sig", {
+                status: "done",
+                published_rev: 1,
+                arxiv_id: "2501.14787", // 有编号的公开论文才会自动查
+            }),
         );
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "reader").mockResolvedValue({
@@ -492,7 +501,6 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
         await store.loadReader({
             preserveReading: false,
             revKey: "rev:1:done",
-            skipSnapshot: true,
         });
         await vi.waitFor(() => {
             expect(lookupSpy).toHaveBeenCalledTimes(1);
@@ -729,7 +737,7 @@ describe("4. taskStore error.message 保护 / pollListWanted 单批归并 / task
     });
 });
 
-describe("5. /api/health 并发去重（fetchHealthShared）", () => {
+describe("5. /api/health 并发去重", () => {
     it("并发调用只打一次 /api/health，失败结案后不永久缓存", async () => {
         const d1 = deferred<typeof localHealth>();
         const healthSpy = vi
@@ -744,24 +752,22 @@ describe("5. /api/health 并发去重（fetchHealthShared）", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
-        const hh = createHomeHealth();
         const pSettings = settingsStore.refresh();
-        hh.ensure();
-        const pDirect = fetchHealthShared();
+        const pDirect = askHealth();
 
         expect(healthSpy).toHaveBeenCalledTimes(1);
 
         d1.reject(new Error("temporary outage"));
         await Promise.all([pSettings, pDirect]);
-        expect(hh.health()).toBeNull();
+        expect(health()).toBeNull();
 
         // 失败后重试应重新发起请求（未永久缓存失败）
         healthSpy.mockResolvedValueOnce(localHealth);
-        const h2 = await fetchHealthShared();
+        const h2 = await askHealth();
         expect(healthSpy).toHaveBeenCalledTimes(2);
         expect(h2?.ok).toBe(true);
-        hh.dispose();
     });
 });

@@ -15,7 +15,8 @@ ROW_NUMBERED: Final = frozenset(
     {"align", "alignat", "gather", "flalign", "eqnarray", "xalignat"}
 )
 ONE_NUMBERED: Final = frozenset({"equation", "multline", "dmath"})
-MATH_ENVS: Final = ROW_NUMBERED | ONE_NUMBERED | {"displaymath", "math"}
+NUMBERED: Final = ROW_NUMBERED | ONE_NUMBERED
+MATH_ENVS: Final = NUMBERED | {"displaymath", "math"}
 
 #: 换行可以带星号和行距：``\\\\*[3pt]``；空一格再写的方括号属于下一行的内容。
 _ROW_TOKEN: Final = re.compile(
@@ -45,6 +46,12 @@ def split_rows(text: str, start: int, end: int) -> list[tuple[int, int]]:
             begin = pos
     rows.append((begin, end))
     return rows
+
+
+def numbered_in(tex: str) -> int:
+    """这段公式里有几个带编号的环境；``subequations`` 能装几个。"""
+    names = re.findall(r"\\begin\s*\{([^{}]*)\}", tex)
+    return sum(name in NUMBERED for name in names)
 
 
 def display(

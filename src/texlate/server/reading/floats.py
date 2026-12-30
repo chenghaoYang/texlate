@@ -8,22 +8,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import match_brace, ws_skip
+from texlate.latex.chars import ws_skip
 from texlate.server.reading.algorithms import read_algorithm2e, read_algorithmic
+from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import TABULARS, read_arguments, spec_of
-from texlate.server.reading.figures import (
-    caption_spans,
-    content_box,
-    relative_width,
-)
-from texlate.server.reading.outline import (
-    LISTING_ENVS,
-    SUBFIGURE_ENVS,
-    Caption,
-    Env,
-)
+from texlate.server.reading.figures import caption_spans, relative_width
+from texlate.server.reading.naming import label_name
+from texlate.server.reading.outline import SUBFIGURE_ENVS, Caption, Env
 from texlate.server.reading.tables import read_table
 
 if TYPE_CHECKING:
@@ -32,7 +26,7 @@ if TYPE_CHECKING:
     from texlate.server.reading.environments import Span
     from texlate.server.reading.figures import SourceFigure
     from texlate.server.reading.paper import Paper
-    from texlate.server.reading.texts import TextReader
+    from texlate.server.reading.texts import Text, TextReader
 
 type Block = dict[str, Any]
 type _Flow = Callable[[Env, int, int], list[Block]]
@@ -86,23 +80,26 @@ class FloatReader:
         self.pictures = pictures
         self.flow = flow
         self.captions = paper.outline.captions
-        #: 内容已经包含在图片里的区间。
-        self.pictured: list[Span] = []
-        texts.hidden += [(c.at, c.end + 1) for c in self.captions]
-
-    def owns(self, env: Env) -> bool:
-        """这个环境是不是浮动体。"""
-        return env.caption not in {"", "sub"}
+        #: 不必再排的区间：内容已经在图片里，或是长表续页重复的题注。
+        self.done: list[Span] = list(paper.outline.repeated)
+        texts.hidden += self.done
+        # 选项里的题注本来就不在正文里；一段话从那条命令开始时，整段都会被当成题注略去。
+        texts.hidden += [(c.at, c.end + 1) for c in self.captions if not c.in_options]
 
     # ---------------------------------------------------------- 整个浮动体
 
     def read(self, env: Env) -> list[Block]:
-        """一个浮动体环境；里面有几条题注就拆成几份。"""
+        """一个浮动体；里面有几条题注就拆成几份。
+
+        套在别的浮动体里时，题注已经随外层排出，这里只剩内容；没有题注的长表就是一张
+        普通的表格。
+        """
+        start = self._start(env)
         mains = [
             c for c in self.captions if env.start <= c.at < env.end and c.kind != "sub"
         ]
-        signature = spec_of(env.name, self.paper.environments).signature
-        _, start = read_arguments(self.view, env.inner, signature)
+        if env.in_float or (env.base in TABULARS and not mains):
+            return self._content(env, start, env.inner_end)
         if len(mains) <= 1:
             main = mains[0] if mains else None
             return self._part(env, (start, env.inner_end), main, env.start)
@@ -110,6 +107,11 @@ class FloatReader:
         for caption, (first, end) in caption_spans(self.view, env, mains):
             out += self._part(env, (max(first, start), end), caption, first)
         return out
+
+    def _start(self, env: Env) -> int:
+        """环境参数之后、内容开始的位置；浮动体至少有一个位置参数。"""
+        signature = spec_of(env.name, self.paper.environments).signature or "o"
+        return read_arguments(self.view, env.inner, signature)[1]
 
     def _part(
         self, env: Env, span: Span, caption: Caption | None, at: int
@@ -136,23 +138,16 @@ class FloatReader:
             return []
         block = self._images(figure, found)
         if found.whole:
-            self.pictured.append((figure.start, figure.end))
+            self.done.append((figure.start, figure.end))
             return [block]
         return [block, *self._content(env, *span)]
 
     def _content(self, env: Env, start: int, end: int) -> list[Block]:
         """浮动体里除题注之外的全部内容。"""
+        if env.base in TABULARS and (start, end) == (self._start(env), env.inner_end):
+            return self.tabular(env)
         owner = env
-        while inner := next(
-            (
-                c
-                for c in owner.children
-                if c.start <= start
-                and end <= c.end
-                and (c.start, c.end) != (start, end)
-            ),
-            None,
-        ):
+        while inner := next((c for c in owner.children if c.holds(start, end)), None):
             owner = inner
         if self._is_algorithm2e(env, start, end):
             lines = read_algorithm2e(self.view, self.texts, start, end)
@@ -163,7 +158,7 @@ class FloatReader:
         self, blocks: list[Block], caption: Caption | None, at: int, kind: str
     ) -> list[Block]:
         """套上题注；既没有题注也没有内容时什么都不留。"""
-        text = self.texts.pair(caption.start, caption.end) if caption else None
+        text = self._words(caption) if caption else None
         if not blocks and text is None:
             return []
         block: Block = {
@@ -173,69 +168,72 @@ class FloatReader:
             "number": caption.number if caption else "",
             "blocks": blocks,
         }
+        if caption and (label := caption.label):
+            names = {lang: label_name(label, lang) for lang in ("en", "zh")}
+            block |= {"name": names, "number": label.number}
         if text:
             block["caption"] = text
         return [block]
 
+    def _words(self, caption: Caption) -> Text | None:
+        span = caption.start, caption.end
+        return self.texts.option(span) if caption.in_options else self.texts.pair(*span)
+
     def captioned(self, env: Env, blocks: list[Block]) -> list[Block]:
-        """题注写在环境选项里的代码清单；没有题注时原样返回。"""
+        """题注写在环境选项里的代码清单；没有题注、或已随外层排出时原样返回。"""
         caption = next((c for c in self.captions if c.env is env), None)
-        if caption is None:
+        if caption is None or env.in_float:
             return blocks
         return self._captioned(blocks, caption, env.start, caption.kind)
 
     # ---------------------------------------------------------- 浮动体之外
 
+    def opening(self) -> list[Block]:
+        r"""写在导言区里的首页大图，例如改写 ``\maketitle`` 时放进去的那张。"""
+        figures = (f for f in self.paper.figures if f.start < self.paper.source.body)
+        root = self.paper.outline.root
+        return [block for f in figures for block in self._loose_figure(f, root)]
+
     def loose(
         self, start: int, end: int
     ) -> list[tuple[int, int, Callable[[Env], list[Block]]]]:
-        """直接写在正文里的图：起止位置，以及读取它的方法。"""
+        """散在正文里的图与题注：起止位置，以及读取它的方法。"""
         out: list[tuple[int, int, Callable[[Env], list[Block]]]] = []
         for figure in self.paper.figures:
-            if not start <= figure.start < end or self._inside_float(figure.start):
-                continue
-            if figure.start in self.pictures:
-                out.append(
-                    (
-                        figure.start,
-                        figure.end,
-                        lambda env, f=figure: self._loose_figure(env, f),
-                    )
-                )
+            at = figure.start
+            if start <= at < end and at in self.pictures and not self._in_float(at):
+                emit = partial(self._loose_figure, figure)
+                out.append((at, figure.end, emit))
         for caption in self.captions:
             if (
-                not start <= caption.at < end
-                or caption.kind in {"figure", "sub"}
-                or caption.env.base in LISTING_ENVS
-                or self._inside_float(caption.at)
+                start <= caption.at < end
+                and caption.kind not in {"figure", "sub"}
+                and not caption.in_options
+                and not self._in_float(caption.at)
             ):
-                continue
-            box = content_box(self.view, caption)
-            span = (box.start, box.end) if box else (caption.at, caption.end + 1)
-            if span[0] >= start:
-                out.append((*span, lambda _, c=caption, b=box: self._loose(c, b)))
+                emit = partial(self._loose_caption, caption)
+                out.append((caption.at, caption.end + 1, emit))
         return out
 
-    def _loose(self, caption: Caption, box: Env | None) -> list[Block]:
-        """写在浮动体之外的表格；找不到它说明的内容时只排题注。"""
-        blocks = self.flow(box, box.inner, box.inner_end) if box else []
-        return self._captioned(blocks, caption, caption.at, caption.kind)
+    def _loose_caption(self, caption: Caption, _env: Env) -> list[Block]:
+        """没有和表格放在同一个环境里的题注，自己排一行。"""
+        return self._captioned([], caption, caption.at, caption.kind)
 
-    def _loose_figure(self, env: Env, figure: SourceFigure) -> list[Block]:
-        found = self.pictures[figure.start]
-        blocks = [self._images(figure, found)]
-        if found.whole:
-            self.pictured.append((figure.start, figure.end))
+    def _loose_figure(self, figure: SourceFigure, env: Env) -> list[Block]:
+        found = self.pictures.get(figure.start)
+        blocks = [self._images(figure, found)] if found else []
+        if found and found.whole:
+            self.done.append((figure.start, figure.end))
         else:
             inner = next((c for c in env.children if c.start == figure.start), None)
             if inner:
-                blocks += self.flow(inner, inner.inner, inner.inner_end)
+                blocks += self.flow(inner, self._start(inner), inner.inner_end)
         return self._captioned(blocks, figure.caption, figure.start, "figure")
 
-    def _inside_float(self, at: int) -> bool:
+    def _in_float(self, at: int) -> bool:
         env = self.paper.outline.root
         while inner := next((c for c in env.children if c.start <= at < c.end), None):
-            if self.owns(inner):
+            if inner.is_float:
                 return True
             env = inner
         return False

@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
+from texlate.latex.chars import strip_brace_comments
+from texlate.server.reading.counters import Count, fill
 from texlate.server.reading.fragments import (
     LITERAL,
     Chunk,
@@ -36,6 +39,14 @@ _KIND_WORD: Final = re.compile(
     r"|注记|假设|观察|断言|第|§+)[ \u00a0]*[(（]?$",
     re.IGNORECASE,
 )
+#: 叫法的开头 → 它说的是哪一种对象；没列出的（定理、步骤……）不作判断。
+_KIND_OF: Final = {
+    "equation": ("公式", "方程", "等式", "式", "eq"),
+    "figure": ("图", "fig"),
+    "table": ("表", "tab"),
+    "section": ("第", "§", "附录", "sec", "app"),
+    "algorithm": ("算法", "alg"),
+}
 _AFTER_NUMBER: Final = re.compile(r"[ \u00a0]*(?:[)）]|小?节|章|部分)")
 _WIDE: Final = (
     r"\u2e80-\u2fdf\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
@@ -71,7 +82,7 @@ class InlineReader:
         ph: Mapping[str, str] | None = None,
         equations: Mapping[str, Sequence[str]] | None = None,
         chunks: Mapping[str, Chunk] | None = None,
-        counts: Mapping[str, str] | None = None,
+        counts: Mapping[str, Count] | None = None,
     ) -> list[Inline]:
         r"""只还原内容，不写引用文字，供拼进更大的一段后一起收尾。
 
@@ -81,10 +92,8 @@ class InlineReader:
         """
         table, numbered = dict(ph or {}), equations or {}
         for key in numbered:
-            table[key] = expand(table[key], self.macros)
-        text = expand(unmask(tex, table, numbered), self.macros)
-        for name, value in (counts or {}).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
+            table[key] = self.formula(table[key])
+        text = fill(expand(unmask(tex, table, numbered), self.macros), counts or {})
         known = Known(
             table,
             self.labels,
@@ -94,6 +103,13 @@ class InlineReader:
             self.cites_in_text,
         )
         return _merge(parse(Cursor(text, known)))
+
+    def formula(self, tex: str) -> str:
+        r"""公式占位符的内容，展开 ``\be … \ee`` 一类的简写，才看得出是哪种环境。
+
+        注释一并去掉：里面的换行会让公式多出一行，编号跟着错位。
+        """
+        return expand(strip_brace_comments(tex), self.macros)
 
     def finish(self, parts: list[Inline], lang: Lang) -> list[Inline]:
         """写出引用文字，去掉中文里多余的空格与首尾空格。"""
@@ -115,15 +131,16 @@ class InlineReader:
             part["labels"] = [key for key in wanted if key in self.labels]
             if part.get("children"):
                 continue
-            name, numbers = ref_text(style, [self.labels.get(k) for k in wanted], lang)
+            found = [self.labels.get(key) for key in wanted]
+            name, numbers, others = ref_text(style, found, lang)
             before, after = _around(parts, index)
             said = _KIND_WORD.search(before)
-            if said is None:
-                part["text"] = named(name, numbers)
+            if said is None or not _fits(said[0], next(filter(None, found), None)):
+                part["text"] = named(name, numbers) + others
                 continue
             closing = _AFTER_NUMBER.match(after)
             tail = closing[0] if closing and _closes(said[0], closing[0]) else ""
-            part["text"] = f"{said[0]}{numbers}{tail}"
+            part["text"] = f"{said[0]}{numbers}{tail}{others}"
             parts[index - 1] = before[: said.start()]
             if tail:
                 parts[index + 1] = after[len(tail) :]
@@ -137,6 +154,13 @@ def _around(parts: list[Inline], index: int) -> tuple[str, str]:
         before if isinstance(before, str) else "",
         after if isinstance(after, str) else "",
     )
+
+
+def _fits(word: str, label: Label | None) -> bool:
+    """「提示格式（3）」末字碰巧也是叫法；与标签的种类对不上就不算叫法。"""
+    start = word.lower()
+    said = next((kind for kind, w in _KIND_OF.items() if start.startswith(w)), None)
+    return label is None or said in {None, label.kind}
 
 
 def _closes(opening: str, closing: str) -> bool:
@@ -211,19 +235,25 @@ def _leaves(parts: list[Inline]) -> Iterator[tuple[list[Inline], int]]:
 def _merge(parts: list[Inline]) -> list[Inline]:
     """合并相邻文字并折叠空白，去掉没有内容的片段。"""
     out: list[Inline] = []
-    for part in parts:
-        if isinstance(part, dict):
-            for side in part.keys() & {"before", "after"}:
-                part[side] = trim(_merge(part[side]))
-            if "children" in part:
-                part["children"] = _merge(part["children"])
-                if not part["children"] and part["type"] != "ref":
-                    continue
-            out.append(part)
-        elif part:
-            before = out.pop() if out and isinstance(out[-1], str) else ""
-            out.append(re.sub(r"[ \n\t]+", " ", f"{before}{part}"))
+    kept = [part for part in parts if _merged(part)]
+    for words, run in groupby(kept, key=lambda part: isinstance(part, str)):
+        if words:  # 接好再折叠：每接一小段折一次，几万个小段的长文字要几分钟
+            out.append(re.sub(r"[ \n\t]+", " ", "".join(map(str, run))))
+        else:
+            out.extend(run)
     return out
+
+
+def _merged(part: Inline) -> bool:
+    """合并片段里面的文字，返回它还有没有内容。"""
+    if isinstance(part, str):
+        return bool(part)
+    for side in part.keys() & {"before", "after"}:
+        part[side] = trim(_merge(part[side]))
+    if "children" in part:
+        part["children"] = _merge(part["children"])
+        return bool(part["children"]) or part["type"] == "ref"
+    return True
 
 
 def plain(parts: Iterable[Inline]) -> str:

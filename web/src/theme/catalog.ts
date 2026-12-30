@@ -14,7 +14,6 @@ export const UI_PALETTES = {
 export interface PdfPageTheme {
     background: string;
     foreground: string;
-    invertImages?: boolean;
 }
 
 export interface PaperSlot extends PdfPageTheme {
@@ -22,6 +21,11 @@ export interface PaperSlot extends PdfPageTheme {
 }
 
 export const PAPER_THEMES = {
+    ivory: {
+        label: t.reader.paperIvory,
+        background: "#fbfaf7",
+        foreground: "#1b1b1b",
+    },
     paper: {
         label: t.reader.paperPaper,
         background: "#f5f1e8",
@@ -48,6 +52,11 @@ export const PAPER_THEMES = {
         background: "#eceff4",
         foreground: "#3b4252",
     },
+    night: {
+        label: t.reader.paperNight,
+        background: "#121212",
+        foreground: "#b0b0b0",
+    },
     dark: {
         label: t.reader.paperDark,
         background: "#17140f",
@@ -73,7 +82,6 @@ export const PAPER_THEMES = {
         label: t.reader.paperBlack,
         background: "#000000",
         foreground: "#ffffff",
-        invertImages: true,
         gutter: "#0a0a0a",
     },
 } satisfies Record<string, PaperSlot & { label: string }>;

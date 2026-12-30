@@ -1,16 +1,25 @@
 // 对论文能做、又不必有论文库页面在场的事。论文库的菜单和快捷键、读论文时的
 // 命令面板都从这里取，名字、按键与可用条件因此处处一致。
 
+import { isTerminal } from "../api/client";
 import { copyText } from "../blocks/capture";
+import { copyCitations } from "../paper/cite";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
 import type { Command } from "../ui/commands";
 import { showMenu } from "../ui/menu";
 import { itemOf, readable } from "./desk";
-import { originalOf, titleOf, type Entry } from "./entries";
-import { openTranslatedPdf } from "./files";
+import {
+    arxivOf,
+    inside,
+    originalOf,
+    titleOf,
+    type Entry,
+    type Item,
+} from "./entries";
+import { hasFinder, openTranslatedPdf, showInFinder } from "./files";
+import { createGroup, groupMenu, markRead } from "./filing";
 import { isKept, keep } from "./saved";
-import { createGroup, groupMenu, markRead } from "./shelf";
 import { a } from "./strings";
 
 export type At = MouseEvent | Element;
@@ -19,10 +28,11 @@ export type At = MouseEvent | Element;
 export const ASK_LIMIT = 12;
 
 /** 见 PaperCard.key */
-export const keyOf = (entry: Entry): string => `task:${entry.task.task_id}`;
+export const keyOf = ({ id, task }: Item): string =>
+    task ? `task:${task.task_id}` : id;
 
-export const askAbout = (entries: readonly Entry[], question?: string): void =>
-    navigate({ page: "ask", question, scope: entries.map(keyOf) });
+export const askAbout = (items: readonly Item[], question?: string): void =>
+    navigate({ page: "ask", question, scope: items.map(keyOf) });
 
 export function chooseGroup(entries: readonly Entry[], at: At): void {
     const anchor = at instanceof Element ? at : itemOf(entries[0].id);
@@ -38,29 +48,35 @@ export function chooseGroup(entries: readonly Entry[], at: At): void {
 const only = (test: unknown, command: () => Command): Command[] =>
     test ? [command()] : [];
 
-/** 每项是零或一条命令，零条表示眼下做不了；at 是菜单弹出的地方 */
-export function paperCommands(entries: readonly Entry[], at: () => At) {
-    const n = entries.length;
-    const one = n === 1 ? entries[0] : undefined;
+/**
+ * 每项是零或一条命令，零条表示眼下做不了；at 是菜单弹出的地方。归类、标为已读这些要有
+ * 译本，选中的里面有还没收进来的就不列。
+ */
+export function paperCommands(items: readonly Item[], at: () => At) {
+    const n = items.length;
+    const one = n === 1 ? items[0] : undefined;
+    const entries = inside(items);
+    const owned = entries.length === n;
     const task = one?.task;
     const ids = entries.map((entry) => entry.task.task_id);
     const canRead = entries.every(readable);
     const explore = !settingsStore.serverMode();
-    const kept = entries.every(isKept);
-    const mark = !entries.every((entry) => entry.paper?.finished);
-    const links = entries.flatMap(({ task }) =>
-        task.arxiv_id ? [`https://arxiv.org/abs/${task.arxiv_id}`] : [],
-    );
+    const kept = items.every(isKept);
+    const mark = !entries.every(({ paper }) => paper?.reading === "finished");
+    /** 上传的文件没有编号，不算在内 */
+    const papers = items.map(arxivOf).filter(Boolean);
     return {
         keep: only(explore && canRead, () => ({
             id: "library.keep",
             label: kept ? a.unkeep : a.keep,
             icon: "bookmark",
             keys: "S",
+            // 都没有收进来时没有文件可删，删除键拿掉的就是这个记号
+            also: entries.length ? undefined : ["⌫"],
             aliases: ["save", "later", "收藏"],
-            run: () => void keep(entries, !kept),
+            run: () => void keep(items, !kept),
         })),
-        read: only(canRead, () => ({
+        read: only(owned && canRead, () => ({
             id: "library.read",
             label: mark ? a.markRead : a.markUnread,
             icon: "check",
@@ -68,7 +84,7 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
             aliases: ["archive", "done", "归档", "读完"],
             run: () => void markRead(ids, mark),
         })),
-        group: only(true, () => ({
+        group: only(owned, () => ({
             id: "library.group",
             label: a.moveTo,
             icon: "folder",
@@ -102,20 +118,39 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
             icon: "ask",
             disabled: n > ASK_LIMIT,
             aliases: ["ask", "提问"],
-            run: () => askAbout(entries),
+            run: () => askAbout(items),
         })),
-        atlas: only(explore && canRead && one, () => ({
+        atlas: only(explore && canRead && task, () => ({
             id: "library.atlas",
             label: a.atlas,
             icon: "atlas",
             run: () => navigate({ page: "atlas", focus: keyOf(one!) }),
         })),
-        link: only(links.length, () => ({
+        link: only(papers.length, () => ({
             id: "library.link",
-            label: a.copyLink(n),
+            label: a.copyLink(papers.length),
             icon: "link",
             keys: "⇧⌘C",
-            run: () => void copyText(links.join("\n")),
+            run: () =>
+                void copyText(
+                    papers
+                        .map((id) => `https://arxiv.org/abs/${id}`)
+                        .join("\n"),
+                ),
+        })),
+        cite: only(papers.length, () => ({
+            id: "library.cite",
+            label: a.copyCitation(papers.length),
+            icon: "quote",
+            aliases: ["cite", "bibtex", "参考文献"],
+            run: () => void copyCitations(papers),
+        })),
+        reveal: only(task && isTerminal(task.status) && hasFinder(), () => ({
+            id: "library.reveal",
+            label: a.reveal,
+            icon: "folderOpen",
+            aliases: ["finder", "folder", "文件夹", "位置"],
+            run: () => void showInFinder(task!),
         })),
         title: only(one, () => ({
             id: "library.title",

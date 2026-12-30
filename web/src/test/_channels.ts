@@ -210,6 +210,11 @@ export function serve(
         !Object.values(channel.last_probe?.models ?? {}).some(
             ({ verdict }) => verdict === "usable",
         );
+    /** 现在提交能不能译。都在歇着时密钥是好的，只是要等 */
+    const readiness = (now = pick()): ChannelsView["service"] => {
+        if (now) return lacksKey(now[0]) ? "missing" : "ready";
+        return fake.cooling.length || fake.stuck.length ? "resting" : "missing";
+    };
     const view = (): ChannelsView => {
         const now = pick();
         return structuredClone({
@@ -221,6 +226,7 @@ export function serve(
             active_id: now?.[0].id ?? "",
             active_model: now ? wireName(now[1]) : "",
             cooling: fake.cooling,
+            service: readiness(now),
         });
     };
 

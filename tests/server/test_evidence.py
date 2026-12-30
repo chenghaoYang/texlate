@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 
 import pytest
 
 from texlate.server import evidence
-from texlate.server.evidence import Pages, read_pages
+from texlate.server.evidence import TABLES, Pages, read_pages, run_quietly
 
 _LEFT = [
     "We study how small encoders learn com-",
@@ -118,5 +119,87 @@ def test_a_wrong_page_is_corrected_only_when_there_is_one_match() -> None:
     assert pages.locate("See above", 3) == 3  # noqa: PLR2004 -- 上面写在第 3 页
 
 
+def test_a_quote_is_followed_to_the_nearest_page_it_now_stands_on() -> None:
+    pages = Pages({2: "Costs fall by half.", 5: "See above.", 9: "See above."})
+    assert pages.moved("Costs fall by half", 3) == 2  # noqa: PLR2004 -- 只在第 2 页
+    assert [pages.moved("See above", at) for at in (4, 5, 8)] == [5, 5, 9]
+    assert pages.moved("No such line", 3) == 3  # noqa: PLR2004 -- 找不到就不动
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("Ours 3 5.8 1,536", True),
+        ("Ours 3 5.8", True),
+        ("by 35 % on long videos", True),
+        ("from 12, 24 and 48", True),
+        # 两格连成了一个数，或把一个数拆成了两个
+        ("Ours 35.8 1,536", False),
+        ("by 3 5% on long videos", False),
+        # 从一个数的中间开始或结束
+        ("8 1,536 It is faster", False),
+        ("Ours 3 5.8 1", False),
+        ("It is faster by 3", False),
+        # 太短，哪里都找得到
+        ("Ours 3", False),
+        ("Rank", False),
+    ],
+)
+def test_a_quote_neither_cuts_nor_joins_numbers(quote: str, *, found: bool) -> None:
+    page = (
+        "Method  Rank  FPS\nOurs  3  5.8  1,536\nIt is faster by 35% on long videos,\n"
+        "rising from 12, 24 and 48."
+    )
+    assert (Pages({4: page}).locate(quote, 4) is not None) is found
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("111x", True),
+        ("111 ×", True),
+        ("5.8", True),
+        ("35%", True),
+        # 印着两处，说不准是哪一处
+        ("24", False),
+        # 只是另一个数的一部分，或者丢了单位
+        ("11x", False),
+        ("0.4", False),
+        ("35", False),
+        # 负号不能丢，范围的一头也不算
+        ("2.5", False),
+        ("7.1", False),
+        # 只有页码是这个数
+        ("7", False),
+        # 不是数
+        ("FPS", False),
+    ],
+)
+def test_a_lone_number_counts_when_the_paper_prints_it_once(
+    quote: str, *, found: bool
+) -> None:
+    """引文只抄了一个“111x”，全文又只有一处时，说的就是它。"""
+    table = "Method  Rank  FPS\nOurs  3  5.8  1,536"
+    pages = Pages(
+        {
+            2: f"It is 111x faster, by 35% at best.\n{table}\n{TABLES}\n{table}",
+            7: "Of 24 tasks, 24 gain; 10.4 drops to 0.45, by -2.5 or 7.1-9.3.\n  7\n",
+        }
+    )
+    at = 2 if found else None
+    assert [pages.locate(quote, page) for page in (2, 7, None)] == [at] * 3
+
+
 def test_number_ranges_are_not_joined_into_one_number() -> None:
     assert Pages({1: "between 10-20 samples"}).locate("between 1020 samples", 1) is None
+
+
+def test_a_tool_that_hangs_is_given_up_with_everything_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(evidence, "_LIMIT_S", 0.2)
+    late = tmp_path / "late"
+    command = ["/bin/sh", "-c", f"(sleep 0.8; touch {late}) & wait"]
+    assert asyncio.run(run_quietly(command)) is None
+    time.sleep(1)
+    assert not late.exists()

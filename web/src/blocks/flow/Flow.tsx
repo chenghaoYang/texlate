@@ -14,11 +14,11 @@ import {
 import type { FlowBlock } from "../../api/client";
 import Title from "../../ui/Title";
 import Chart from "../Chart";
-import CiteChip from "../Cite";
-import { createFocus, createWidth, type Focus } from "../focus";
+import { createFocus, createWidth, stepping, type Focus } from "../focus";
 import { distinct } from "../plot";
 import { Inline } from "../Rich";
 import { s } from "../strings";
+import { flowTable } from "../tables";
 import type { Placed } from "./layout";
 import { drawFlow, GUTTER, labelIn, planFlow } from "./plan";
 
@@ -103,23 +103,9 @@ export default function Flow(props: { block: FlowBlock }) {
                 ) : null
             }
             readout={undefined}
-            data={{
-                columns: [s.step, s.kind, s.detail, s.leads],
-                rows: layout().order.map((id) => {
-                    const item = byId().get(id)!;
-                    return [
-                        item.label,
-                        s.kinds[item.kind],
-                        item.detail,
-                        links()
-                            .filter((link) => link.source === id)
-                            .map((link) => byId().get(link.target)?.label ?? "")
-                            .join("、"),
-                    ];
-                }),
-            }}
+            data={flowTable(props.block, layout().order)}
             note={props.block.note}
-            onKey={(e) => focus.key(e, layout().order.length)}
+            onKey={(e) => focus.key(e, stepping(layout().order.length))}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
@@ -272,9 +258,7 @@ function Notes(props: {
     focus: Focus;
 }) {
     return (
-        <For
-            each={props.nodes.filter((node) => node.detail || node.cite?.found)}
-        >
+        <For each={props.nodes.filter((node) => node.detail || node.cite)}>
             {(node) => {
                 const at = () => props.order.indexOf(node.id);
                 return (
@@ -288,10 +272,11 @@ function Notes(props: {
                             {/* 隔一个空格，浏览器才不会把中西间隙画到名字前面 */}
                             <b>{node.label}</b>{" "}
                         </Show>
-                        <Inline text={node.detail} />
-                        <Show when={node.cite}>
-                            {(cite) => <CiteChip cite={cite()} />}
-                        </Show>
+                        <Inline
+                            text={node.detail}
+                            cite={node.cite}
+                            beside={[node.label]}
+                        />
                     </p>
                 );
             }}

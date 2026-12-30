@@ -55,6 +55,12 @@ DRAFT_ROW = {
     "says": "接受率升到 74.5",
 }
 
+#: 助手写完回答时的最后一行；没有这一行就是半路停了
+ENDING = {"followups": ["训练要多少卡？"]}
+
+#: 等助手停住最多等这么多秒
+_PATIENCE = 10
+
 Line = dict[str, Any] | str | int | Exception | None
 
 
@@ -72,10 +78,14 @@ class Assistant:
         }
         self.blocks: list[Line] = [
             {"type": "prose", "text": "看八倍的帧更快。[E1]"},
-            {"followups": ["训练要多少卡？"]},
+            ENDING,
         ]
+        #: 提示词里有这句话时不作答：抛出给定的失败，``None`` 则停住等放行
+        self.trouble: dict[str, Exception | None] = {}
         self.prompts: list[tuple[str, str]] = []
-        self.gate = asyncio.Event()
+        self.efforts: list[tuple[str, str]] = []
+        #: 放行的门；有谁停在门前
+        self.gate, self.paused = asyncio.Event(), asyncio.Event()
         for module in (plan, extract, answer):
             monkeypatch.setattr(module, "run_agent", self.run)
 
@@ -84,6 +94,7 @@ class Assistant:
         prompt: str,
         *,
         agent: str,
+        effort: str = "medium",
         on_text: Callable[[str], None] | None = None,
         on_think: Callable[[int], None] | None = None,
         **_options: object,
@@ -91,9 +102,13 @@ class Assistant:
         """认出是哪一步在问，再逐行作答。"""
         step, script = self._script(prompt)
         self.prompts.append((step, prompt))
+        self.efforts.append((step, effort))
+        met = [failure for words, failure in self.trouble.items() if words in prompt]
+        script = [*met, *script]
         said = ""
         for line in script:
             if line is None:
+                self.paused.set()
                 await self.gate.wait()
             elif isinstance(line, Exception):
                 raise line
@@ -112,7 +127,7 @@ class Assistant:
         if "<论文库>" in prompt:
             return "plan", [_coded(line, prompt) for line in self.plan]
         if "<论文>" in prompt:
-            title = next((t for t in self.quotes if f"标题: {t}" in prompt), "")
+            title = next((t for t in self.quotes if f"标题：{t}" in prompt), "")
             return "read", self.quotes.get(title, [])
         return "write", self.blocks
 
@@ -121,8 +136,19 @@ class Assistant:
         return [prompt for name, prompt in self.prompts if name == step]
 
     def release(self, client: TestClient) -> None:
-        """放行停住的作答。"""
+        """放行停住的作答，以后也不再停。"""
         client.portal.call(self.gate.set)
+
+    def nudge(self, client: TestClient) -> None:
+        """等到有停住的，只放行这一次，后面的照样停。"""
+
+        async def pulse() -> None:
+            await asyncio.wait_for(self.paused.wait(), _PATIENCE)
+            self.paused.clear()
+            self.gate.set()
+            self.gate.clear()
+
+        client.portal.call(pulse)
 
 
 def spelled(line: dict[str, Any]) -> str:

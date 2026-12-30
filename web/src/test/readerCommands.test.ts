@@ -3,11 +3,15 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
+import { readerActions, type Chrome } from "../reader/chrome/actions";
+import type { PdfTools } from "../reader/chrome/pdfTools";
 import { COMMANDS } from "../reader/cmd/hints";
-import { providePageCommands, zoomStep } from "../reader/cmd/pageCommands";
-import type { Mode } from "../reader/chrome/Toolbar";
+import { providePageCommands } from "../reader/cmd/pageCommands";
+import { zoomStep } from "../reader/logic/paneUtils";
+import type { CommandBus } from "../reader/state/commandBus";
 import type { NavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
+import type { Mode } from "../reader/state/views";
 import { resetRouterForTest } from "../router";
 import { PAGE_KEYS } from "../shell/pageKeys";
 import { provideReadingPaper } from "../shell/reading";
@@ -33,33 +37,72 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
-function open(arxivId = "2601.00001") {
+const ALL: Mode[] = ["original", "translated", "split", "reading", "insight"];
+
+function open(views = ALL) {
     const [mode, setMode] = createSignal<Mode>("split");
-    const [zoom, setZoom] = createSignal("page-width");
     const [syncing, setSync] = createSignal(true);
-    const [ready, setReady] = createSignal(true);
+    const [hasPaper, setHasPaper] = createSignal(true);
+    const [shown, setShown] = createSignal(views);
     const openFind = vi.fn();
     const stepPage = vi.fn();
+    const stepZoom = vi.fn();
+    const applyZoom = vi.fn();
+    const openPanel = vi.fn();
     const store = {
+        taskId: () => "t1",
+        task: () => ({ task_id: "t1", arxiv_id: "2612.00001" }),
         mode,
-        zoom,
         syncing,
-        task: () => ({ arxiv_id: arxivId }),
+        views: shown,
+        hasPaper,
         active: () => "original",
         handles: () => ({ original: { openFind } }),
+        downloads: () => [{ label: "译文 PDF", url: "/api/files/t1/zh.pdf" }],
+        canShare: () => true,
+        resultStatus: () => null,
+        retry: { retrying: () => false, run: vi.fn() },
     } as unknown as ReaderStore;
     const nav = {
         planModeChange: setMode,
-        applyZoom: setZoom,
         setSync,
         stepPage,
+        stepZoom,
+        applyZoom,
     } as unknown as NavController;
+    const cmd = { refsTotal: () => 12 } as unknown as CommandBus;
+    const tools = {
+        visible: () => mode() === "split",
+        drawer: () => undefined,
+        annotating: () => false,
+        annotated: () => [],
+        pane: () => undefined,
+    } as unknown as PdfTools;
     stop = createRoot((dispose) => {
         bindCommandKeys();
-        providePageCommands(store, nav, ready);
+        const actions = readerActions({
+            store,
+            nav,
+            cmd,
+            tools,
+            overview: () => undefined,
+            open: openPanel,
+            anchor: () => document.body,
+        } satisfies Chrome);
+        providePageCommands(store, nav, actions.commands);
         return dispose;
     });
-    return { mode, zoom, syncing, setReady, openFind, stepPage };
+    return {
+        mode,
+        syncing,
+        setHasPaper,
+        setShown,
+        openFind,
+        stepPage,
+        stepZoom,
+        applyZoom,
+        openPanel,
+    };
 }
 
 describe("阅读页的命令", () => {
@@ -69,7 +112,7 @@ describe("阅读页的命令", () => {
         expect(page.mode()).toBe("translated");
         expect(named("reader-translated")?.checked).toBe(true);
         press({ key: "4" });
-        expect(page.mode()).toBe("guide");
+        expect(page.mode()).toBe("reading");
     });
 
     it("能按的键都列在设置里", () => {
@@ -94,11 +137,18 @@ describe("阅读页的命令", () => {
         resetRouterForTest();
     });
 
-    it("没有 arXiv 编号的论文不给导读", () => {
-        const page = open("");
-        expect(named("reader-guide")).toBeUndefined();
+    it("没有内容的视图不出现，数字跟着往前补", () => {
+        const page = open(["translated", "insight"]);
+        expect(named("reader-reading")).toBeUndefined();
+        press({ key: "2" });
+        expect(page.mode()).toBe("insight");
         press({ key: "4" });
-        expect(page.mode()).toBe("split");
+        expect(page.mode()).toBe("insight");
+    });
+
+    it("只有一个视图时没得换", () => {
+        open(["translated"]);
+        expect(named("reader-translated")).toBeUndefined();
     });
 
     it("S 开关同步滚动，只在左右对照时有用", () => {
@@ -120,31 +170,57 @@ describe("阅读页的命令", () => {
     it("⌘+ 与单按 + 都放大，在输入框里只有 ⌘+ 管用", () => {
         const page = open();
         press({ key: "=", metaKey: true });
-        expect(page.zoom()).toBe("125%");
         press({ key: "+", shiftKey: true });
-        expect(page.zoom()).toBe("150%");
         press({ key: "-" });
-        expect(page.zoom()).toBe("125%");
+        expect(page.stepZoom.mock.calls).toEqual([[1], [1], [-1]]);
         const input = document.createElement("input");
         document.body.append(input);
         press({ key: "0" }, input);
-        expect(page.zoom()).toBe("125%");
+        expect(page.applyZoom).not.toHaveBeenCalled();
         press({ key: "0", metaKey: true }, input);
-        expect(page.zoom()).toBe("page-width");
+        expect(page.applyZoom).toHaveBeenCalledWith("page-width");
     });
 
-    it("⌘F 打开当前这一栏的查找条；导读里没有可查的，交还给浏览器", () => {
+    it("⌘F 打开当前这一栏的查找条；看不见 PDF 时不去动它，交还给浏览器", () => {
         const page = open();
         expect(press({ key: "f", metaKey: true })).toBe(false);
         expect(page.openFind).toHaveBeenCalledOnce();
-        press({ key: "4" });
-        expect(press({ key: "f", metaKey: true })).toBe(true);
+        for (const view of ["4", "5"]) {
+            press({ key: view });
+            expect(press({ key: "f", metaKey: true })).toBe(true);
+            press({ key: "]" });
+        }
+        expect(page.openFind).toHaveBeenCalledOnce();
+        expect(page.stepPage).not.toHaveBeenCalled();
     });
 
-    it("还在翻译或打不开时，一条命令也没有", () => {
+    it("「…」里的每一样在命令表里也有，⌘I 打开译文信息", () => {
         const page = open();
-        page.setReady(false);
-        expect(commands()).toEqual([]);
+        for (const id of [
+            "reader-sync",
+            "reader-swap",
+            "reader-thumbs",
+            "reader-outline",
+            "reader-annotate",
+            "reader-bookmarks",
+            "reader-references",
+            "reader-arxiv",
+            "reader-download",
+            "reader-share",
+            "reader-facts",
+        ])
+            expect(named(id), id).toBeDefined();
+        press({ key: "i", metaKey: true });
+        expect(page.openPanel).toHaveBeenCalledWith("facts");
+    });
+
+    it("还在翻译时只剩换视图和几样与译稿无关的，翻页、缩放、查找都没有", () => {
+        const page = open();
+        page.setHasPaper(false);
+        page.setShown(["translated", "insight"]);
+        expect(named("reader-insight")).toBeDefined();
+        for (const id of ["reader-find", "reader-next", "reader-zoom-in"])
+            expect(named(id), id).toBeUndefined();
         expect(commandSets().flatMap((set) => set.hints ?? [])).toEqual([]);
     });
 });
@@ -155,10 +231,18 @@ describe("缩放档位", () => {
         ["100%", -1, "75%"],
         ["110%", 1, "125%"],
         ["110%", -1, "100%"],
-        ["200%", 1, "200%"],
+        ["400%", 1, "400%"],
         ["50%", -1, "50%"],
-        ["page-fit", 1, "125%"],
     ] as const)("从 %s 走 %i 档到 %s", (from, by, to) => {
         expect(zoomStep(from, by)).toBe(to);
+    });
+
+    it("「适合宽度」从此刻实际的大小算起", () => {
+        expect(zoomStep("page-width", 1, { now: 163 })).toBe("200%");
+        expect(zoomStep("page-width", -1, { now: 163 })).toBe("150%");
+    });
+
+    it("放大的是字时到两倍为止", () => {
+        expect(zoomStep("200%", 1, { most: 200 })).toBe("200%");
     });
 });

@@ -10,11 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from texlate.server.reading.render import run_tool
+from texlate.server.reading.render import page_sizes, run_tool
 
-_PAGE: Final = re.compile(
-    r'<page width="([\d.]+)" height="([\d.]+)">(.*?)</page>', re.DOTALL
-)
+_PAGE: Final = re.compile(r"<page [^>]*>(.*?)</page>", re.DOTALL)
 _LINE: Final = re.compile(
     r'<line xMin="(-?[\d.]+)" yMin="(-?[\d.]+)" xMax="(-?[\d.]+)" yMax="(-?[\d.]+)">'
     r"(.*?)</line>",
@@ -83,13 +81,16 @@ def read_pages(pdf: Path) -> list[Page]:
     """读出每页的文字行，按从上到下排列；文件损坏或没有文字层时行为空。"""
     with tempfile.TemporaryDirectory(prefix="texlate-pages-") as tmp:
         out = Path(tmp) / "pages.html"
-        run_tool("pdftotext", ["-bbox-layout", str(pdf), str(out)], pdf, Path(tmp))
+        args = ["-bbox-layout", "-cropbox", str(pdf), str(out)]
+        run_tool("pdftotext", args, pdf, Path(tmp))
         if not out.is_file():
             return []
         text = out.read_text(encoding="utf-8", errors="replace")
+    # 这份输出里的页面宽高是旋转之前的，和文字的坐标对不上，所以另外去问
+    sheets = zip(page_sizes(pdf, 1, -1), _PAGE.findall(text), strict=False)
     return [
-        Page(number, float(width), float(height), tuple(_lines(body)))
-        for number, (width, height, body) in enumerate(_PAGE.findall(text), 1)
+        Page(number, *size, tuple(_lines(body)))
+        for number, (size, body) in enumerate(sheets, 1)
     ]
 
 
@@ -112,8 +113,8 @@ def ink_in(
     with tempfile.TemporaryDirectory(prefix="texlate-pages-") as tmp:
         root = Path(tmp) / "ink"
         numbers = ["-f", str(page.number), "-l", str(page.number)]
-        args = ["-gray", "-r", "72", "-singlefile", "-hide-annotations", *numbers]
-        run_tool("pdftoppm", [*args, str(pdf), str(root)], pdf, Path(tmp))
+        args = ["-gray", "-r", "72", "-cropbox", "-singlefile", "-hide-annotations"]
+        run_tool("pdftoppm", [*args, *numbers, str(pdf), str(root)], pdf, Path(tmp))
         image = root.with_suffix(".pgm")
         if not image.is_file():
             return None

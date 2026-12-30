@@ -15,6 +15,7 @@ const SEAM =
 const SEAM_EM = 0.125;
 
 let ruler: CanvasRenderingContext2D | null | undefined;
+/** 键里写着字体，换了字体不会用错；离开再回来不必重新量 */
 const cache = new Map<string, Block>();
 /** 同一个词在许多题目里出现，量一次就够 */
 const words = new Map<string, number>();
@@ -108,6 +109,8 @@ export function breakLines(
             }
         }
     }
+    // 断在间隔号那里的，不留下它
+    lines = lines.map((line) => line.replace(/^· | ·$/g, ""));
     const block = {
         lines,
         width: Math.ceil(Math.max(...lines.map((l) => widthOf(l, font)))),
@@ -115,9 +118,3 @@ export function breakLines(
     cache.set(id, block);
     return block;
 }
-
-/** 换字体或色板后旧的宽度不再可信 */
-export const forgetWidths = (): void => {
-    cache.clear();
-    words.clear();
-};

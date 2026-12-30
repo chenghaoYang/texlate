@@ -1,39 +1,43 @@
-// 地图上的字：安排该写什么（drafts.ts）、各在哪段比例里显示（labels.ts），再交给页面元素
-// 逐帧跟随（tags.tsx）。字用页面元素而不画进画布，中文排版交给系统。
+// 地图上的字：排好（lettering.ts）以后交给页面元素逐帧跟随（tags.tsx），以及指针停在哪里
+// 时盖在最上层的说明。字用页面元素而不画进画布，中文排版交给系统。
 // 换排列、筛选或选中时一次算好，之后逐帧只比较比例、移动位置。
 
 import type { Rect } from "./cells";
-import type { Chart, Paper } from "./chart";
+import { headOf, type Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
-    BEADS,
     createDrafts,
     gapSign,
     SIDES,
     wiresOf,
     type NamesView,
 } from "./drafts";
-import { plan, type Dot } from "./labels";
 import type { Layout } from "./lenses";
-import { CLOSEST, TITLES } from "./levels";
+import { letter } from "./lettering";
+import { TITLES } from "./levels";
 import { clamp } from "./motion";
-import { veil } from "./seats";
 import type { Stage } from "./stage";
 import { s } from "./strings";
+import type { Survey } from "./survey";
 import { createTags, type Item, type Target } from "./tags";
+import type { Veiled } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
-    /** 换排列、筛选或焦点时重新安排一遍；gutter 是行首有多宽，没有分行时为 0 */
+    /**
+     * 换排列、筛选或焦点时重新安排一遍，由之后的 follow 动手；不该再写的马上收起。
+     * gutter 是行首有多宽，没有分行时为 0
+     */
     write(view: NamesView, gutter: number): void;
     /** 指针停在什么上：题目或介绍盖在最上层，不挤开别人。
         land 表示停在陆地上而不是岛名上，这时只补没有写出来的岛名 */
     point(target: Target | undefined, land?: boolean): void;
-    /** 跟着镜头走；room 是没有被浮层挡住的区域 */
-    follow(room: Rect): void;
-    /** 全部退场，换排列时用 */
-    hush(): void;
+    /**
+     * 跟着镜头走；room 是没有被浮层挡住的区域。away 为真时论文还在路上，先安排着，一个字
+     * 也不写。返回真时还没有安排完，要再来一帧
+     */
+    follow(room: Rect, away: boolean): boolean;
     /** 指针落在哪个标签上 */
     at(x: number, y: number): Target | undefined;
     /** 换了字体或色板 */
@@ -41,10 +45,17 @@ export interface Names {
     dispose(): void;
 }
 
+/** 一帧里最多花这么久安排，毫秒。上千篇时分好几帧排完，画面不停顿 */
+const SHARE = 6;
+/** 筛选连续变化时，排完一遍至少歇这么久再排，毫秒 */
+const BEAT = 120;
+const NONE: Veiled[] = [];
 /** 介绍一座岛的小卡片最宽多少 */
 const CARD = 250;
 /** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
 const NEAR = 12;
+/** 行首上下两个名字至少隔这么远，字才不叠在一起；像素 */
+const GLYPH = 12;
 
 const same = (a: Target, b: Target | undefined): boolean =>
     !!b &&
@@ -55,15 +66,24 @@ const same = (a: Target, b: Target | undefined): boolean =>
 export function createNames(
     host: HTMLElement,
     stage: Stage,
-    chart: Chart,
+    survey: Survey,
 ): Names {
+    const { chart } = survey;
     const wording = createWording(host);
-    const drafts = createDrafts(chart, wording);
-    const tags = createTags(host);
+    const drafts = createDrafts(survey, wording);
+    const tags = createTags(host, () => stage.wake());
     let items: Item[] = [];
+    /** 岛名底下的点，岛名写出来时才藏 */
+    let veiled = NONE;
     let pointed: Target | undefined;
     let onLand = false;
+    /** 已经安排好的那一份 */
     let view: NamesView | undefined;
+    /** 等着安排的，和正在安排的 */
+    let waiting: [NamesView, number] | undefined;
+    let work: Generator<void> | undefined;
+    /** 从这一刻起才可以再安排一遍 */
+    let rested = 0;
     /** 画着的线经过哪些地方，世界坐标；放大以后取得更密 */
     let wires: Point[] = [];
     /** wires 是照哪个比例取的 */
@@ -76,62 +96,112 @@ export function createNames(
         return [x, y] as const;
     };
 
-    /** 各行的名字：写在行首，跟着这一行看得见的部分上下走 */
+    /**
+     * 行首：大方向的名字写在名下第一行上面，各行的名字跟着这一行看得见的部分上下走。
+     * 放大到每一行都写得下时，再折行、写篇数；有的写有的不写，看着像两种东西。
+     */
     const rowItems = (
-        { rows = [] }: Layout,
+        { rows = [], heads = [] }: Layout,
         present: ReadonlySet<Paper>,
         gutter: number,
-        base: number,
-    ): Item[] =>
-        rows.flatMap(({ isle, cited, papers, y, height }, i) => {
-            const count = papers.filter((paper) => present.has(paper)).length;
-            if (!count) return [];
-            // 行矮的时候先省掉篇数，再省掉第二行
-            const tall = height * base;
-            const name = isle ? isle.label : s.citedRow(...cited!);
-            const body = wording.compose(
-                "row",
-                name,
-                gutter - 12,
-                tall < 56 ? 1 : 2,
-                tall < 36
-                    ? []
-                    : isle
-                      ? [isle.twin ? isle.field : "", s.count(count)]
-                      : [s.countPapers(count)],
-            );
-            return [
-                {
-                    ...body,
-                    id: `row:${i}`,
-                    side: "start",
-                    dx: 0,
-                    dy: -body.h / 2,
-                    from: 0,
-                    to: Infinity,
-                    target: isle && { isle },
-                    pinned: true,
-                    anchor: () => {
-                        const [, top] = stage.project(0, y - height / 2);
-                        const [, bottom] = stage.project(0, y + height / 2);
-                        const seen =
-                            (Math.max(top, area.y) +
-                                Math.min(bottom, area.y + area.h)) /
-                            2;
-                        const [low, high] = [
-                            top + body.h / 2,
-                            bottom - body.h / 2,
-                        ];
-                        return [
-                            area.x - gutter,
-                            low > high
-                                ? (top + bottom) / 2
-                                : clamp(seen, low, high),
-                        ];
-                    },
-                },
-            ];
+    ): Item[] => {
+        const list = rows.flatMap((row, i) => {
+            const count = row.papers.filter((it) => present.has(it)).length;
+            return count ? [{ ...row, i, count }] : [];
         });
+        const pinned = (
+            body: Body,
+            id: string,
+            y: () => number,
+            more: Partial<Item> = {},
+        ): Item => ({
+            ...body,
+            id,
+            key: id,
+            side: "start",
+            dx: 0,
+            dy: -body.h / 2,
+            from: 0,
+            to: Infinity,
+            pinned: true,
+            anchor: () => [area.x - gutter, y()],
+            ...more,
+        });
+        const written = list.map(({ isle, cited, count }) => {
+            const name = isle ? isle.label : s.citedRow(...cited!);
+            return {
+                // 重名而上面又没有写着大方向时，跟在名字后面，写得宽一点
+                brief:
+                    isle?.twin && !heads.length
+                        ? wording.compose(
+                              "row",
+                              `${name} · ${isle.field}`,
+                              gutter + 12,
+                              1,
+                          )
+                        : wording.compose("row", name, gutter - 12, 1),
+                full: wording.compose(
+                    "row",
+                    name,
+                    gutter - 12,
+                    2,
+                    isle
+                        ? [isle.twin ? isle.field : "", s.count(count)]
+                        : [s.countPapers(count)],
+                ),
+            };
+        });
+        const roomy = Math.max(
+            ...list.map(({ height }, k) => (written[k].full.h + 4) / height),
+        );
+        /** 行挤得比字还矮时，先写论文多的几行，其余的放大到不挨着再写 */
+        const legible = list.map(({ y, papers: { length } }, k) => {
+            const ahead = list.filter(
+                ({ papers }, j) =>
+                    papers.length > length ||
+                    (papers.length === length && j < k),
+            );
+            return GLYPH / Math.min(...ahead.map((row) => Math.abs(row.y - y)));
+        });
+        return [
+            ...heads.flatMap(({ name, y }) => {
+                if (!list.some(({ isle }) => isle!.field === name)) return [];
+                const body = wording.compose("field", name, gutter + 12, 1);
+                return pinned(
+                    body,
+                    `field:${name}`,
+                    () => stage.project(0, y)[1] - body.h / 2 - 1,
+                );
+            }),
+            ...list.flatMap(({ isle, i, y, height }, k) => {
+                const middle = (h: number) => () => {
+                    const [, top] = stage.project(0, y - height / 2);
+                    const [, bottom] = stage.project(0, y + height / 2);
+                    const seen =
+                        (Math.max(top, area.y) +
+                            Math.min(bottom, area.y + area.h)) /
+                        2;
+                    return top + h > bottom
+                        ? (top + bottom) / 2
+                        : clamp(seen, top + h / 2, bottom - h / 2);
+                };
+                const { brief, full } = written[k];
+                const target = isle && { isle };
+                return [
+                    pinned(brief, `row:${i}:brief`, middle(brief.h), {
+                        key: `row:${i}`,
+                        from: legible[k],
+                        to: roomy,
+                        target,
+                    }),
+                    pinned(full, `row:${i}`, middle(full.h), {
+                        from: roomy,
+                        target,
+                    }),
+                ];
+            }),
+        ];
+    };
 
     // ---------- 指针停在哪里 ----------
 
@@ -144,6 +214,7 @@ export function createNames(
     ): Item => ({
         ...body,
         id: "hover",
+        key: "hover",
         side,
         dx,
         dy,
@@ -181,7 +252,9 @@ export function createNames(
         const shown = written({ paper })?.item;
         if (shown?.look === "tile" || shown?.look === "paper-on")
             return undefined;
-        const body = wording.compose("paper-on", paper.title, 220, 3, [
+        const [head, under] = headOf(paper);
+        const body = wording.compose("paper-on", head, 220, 3, [
+            under,
             view.only?.get(paper) ?? "",
         ]);
         const spots = around(body, paper.r);
@@ -266,117 +339,101 @@ export function createNames(
         );
     };
 
+    // ---------- 安排 ----------
+
+    function* arrange(next: NamesView, gutter: number): Generator<void> {
+        const { list, slots, ...rest } = yield* letter(
+            drafts,
+            next,
+            stage.camera,
+        );
+        view = next;
+        traced = 0;
+        veiled = rest.veiled;
+        items = list.flatMap(({ own, x, y, place = "", ...one }, i) =>
+            slots[i].map(({ form, spot, from, to }): Item => {
+                const [dx, dy] = one.forms[form].spots[spot];
+                return {
+                    ...one.bodies[form],
+                    id: `${one.id}:${form}:${spot}:${place}`,
+                    key: one.id,
+                    side: one.sides?.[spot] ?? "middle",
+                    dx,
+                    dy,
+                    from,
+                    to,
+                    own,
+                    target: one.target,
+                    faint: one.faint,
+                    anchor:
+                        own === undefined
+                            ? () => stage.project(x, y)
+                            : dotOf(own),
+                };
+            }),
+        );
+        items.push(...rowItems(next.layout, next.present, gutter));
+    }
+    /** 又有了新的要安排：换了排列的全部收起，筛掉的论文收起名字，其余的先留着 */
+    const keep = () => {
+        if (!waiting) return;
+        const [{ layout, present }] = waiting;
+        const same = view?.layout === layout;
+        items = items.filter(
+            ({ own }) =>
+                same && (own === undefined || present.has(chart.papers[own])),
+        );
+        if (!same) veiled = NONE;
+    };
+    /** 接着安排一会儿；还没有排完时为真 */
+    const proceed = (): boolean => {
+        const start = performance.now();
+        if (!work && waiting && start >= rested) {
+            work = arrange(...waiting);
+            waiting = undefined;
+        }
+        while (work && performance.now() - start < SHARE)
+            if (work.next().done) {
+                work = undefined;
+                rested = performance.now() + BEAT;
+                keep();
+            }
+        return !!(work ?? waiting);
+    };
+
     return {
         write(next, gutter) {
-            view = next;
-            traced = 0;
-            const { layout } = next;
-            const base = stage.camera.base();
-            const frame = stage.camera.frame();
-            const seen = stage.camera.seen();
-            const list = drafts.list(next, base, frame, seen);
-            const slots = plan(
-                list,
-                [
-                    ...[...next.present].map((paper): Dot => {
-                        const faint = next.alpha[paper.index] < 1;
-                        return {
-                            x: layout.x[paper.index],
-                            y: layout.y[paper.index],
-                            r: paper.r + 1,
-                            own: paper.index,
-                            // 退后的点能让才让
-                            soft: !!next.only && faint,
-                            faint,
-                        };
-                    }),
-                    ...wiresOf(next, BEADS).map(([x, y]) => ({
-                        x,
-                        y,
-                        r: 1,
-                        soft: true,
-                    })),
-                ],
-                base,
-                CLOSEST / layout.near,
-                next.framed ? seen : frame,
-                next.isles || next.named.length
-                    ? base * stage.camera.goal().k
-                    : undefined,
-            );
-            stage.veil(
-                veil(
-                    list.flatMap(({ id, x, y, bodies: [{ w, h }] }, i) =>
-                        id.startsWith("isle:")
-                            ? slots[i].map(({ from, to }) => ({
-                                  x,
-                                  y,
-                                  w,
-                                  h,
-                                  from: from <= base ? 0 : from,
-                                  to,
-                              }))
-                            : [],
-                    ),
-                    chart.papers,
-                    layout,
-                ),
-            );
-            items = list.flatMap(({ own, x, y, ...one }, i) =>
-                slots[i].map(({ form, spot, from, to }): Item => {
-                    const [dx, dy] = one.forms[form].spots[spot];
-                    return {
-                        ...one.bodies[form],
-                        id: `${one.id}:${form}:${spot}`,
-                        side: one.sides?.[spot] ?? "middle",
-                        dx,
-                        dy,
-                        // 缩到比全图还小时会弹回来，这期间照旧显示
-                        from: from <= base ? 0 : from,
-                        to,
-                        own,
-                        target: one.target,
-                        faint: one.faint,
-                        anchor:
-                            own === undefined
-                                ? () => stage.project(x, y)
-                                : dotOf(own),
-                    };
-                }),
-            );
-            items.push(...rowItems(layout, next.present, gutter, base));
+            waiting = [next, gutter];
+            keep();
         },
         point(target, land = false) {
             pointed = target;
             onLand = land;
         },
-        follow(room) {
+        follow(room, away) {
             area = room;
-            const extra = hovering(room);
+            const more = proceed();
+            stage.veil(away ? NONE : veiled);
+            const extra = away ? undefined : hovering(room);
             const bare = tags.follow(
-                extra
-                    ? [
-                          ...items.filter(
-                              ({ target }) => !same(extra.target!, target),
-                          ),
-                          extra,
-                      ]
-                    : items,
+                away
+                    ? []
+                    : extra
+                      ? [
+                            ...items.filter(
+                                ({ target }) => !same(extra.target!, target),
+                            ),
+                            extra,
+                        ]
+                      : items,
                 stage.camera.scale(),
                 room,
             );
             stage.part(crossed(bare));
-        },
-        hush() {
-            items = [];
-            stage.veil(undefined);
-            tags.follow([], 1, { x: 0, y: 0, w: 0, h: 0 });
+            return more;
         },
         at: tags.at,
-        restyle() {
-            wording.forget();
-            drafts.forget();
-        },
+        restyle: wording.forget,
         dispose: tags.dispose,
     };
 }

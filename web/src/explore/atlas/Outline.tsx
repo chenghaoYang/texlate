@@ -3,15 +3,18 @@
 
 import { createEffect, createMemo, For, on, Show } from "solid-js";
 import Title from "../../ui/Title";
-import { byline, dragPapers } from "../papers";
+import { dragPapers } from "../papers";
 import type { Chart, Paper } from "./chart";
 import type { Model } from "./model";
-import { Mark, Swatch } from "./parts";
+import { clamp } from "./motion";
+import { beneath, Mark, Swatch } from "./parts";
 import { kindName, s } from "./strings";
 
 export interface OutlineHandle {
     /** 上下走到相邻的一篇 */
     step(by: number): Paper | undefined;
+    /** 焦点交给选中的那一行；什么都没选时是第一篇 */
+    focus(): void;
 }
 
 export default function Outline(props: {
@@ -36,8 +39,20 @@ export default function Outline(props: {
     props.ready({
         step(by) {
             const now = model.chosen().at(-1);
-            const at = now ? order().indexOf(now) + by : 0;
-            return order()[Math.max(0, Math.min(order().length - 1, at))];
+            const choice = model.choice();
+            // 选中的是一个方向时，从它的第一篇走起
+            const isle = choice?.kind === "isle" && choice.isle.index;
+            const at = now
+                ? order().indexOf(now) + by
+                : order().findIndex((paper) => paper.isle === isle);
+            return order()[clamp(at, 0, order().length - 1)];
+        },
+        focus() {
+            const [picked, first] = [
+                '[aria-pressed="true"]',
+                '[tabindex="0"]',
+            ].map((css) => host.querySelector<HTMLElement>(css));
+            (picked ?? first)?.focus();
         },
     });
     // 选中的一行跟着焦点走，滚动到看得见的地方
@@ -51,12 +66,20 @@ export default function Outline(props: {
                 row?.focus({ preventScroll: true });
         }),
     );
+    const pressed = (kind: "isle" | "gap", id: string): boolean => {
+        const choice = model.choice();
+        return (
+            (choice?.kind === "isle" &&
+                kind === "isle" &&
+                choice.isle.id === id) ||
+            (choice?.kind === "gap" && kind === "gap" && choice.gap.id === id)
+        );
+    };
     return (
         <div
             ref={(el) => (host = el)}
             class="atlas-outline"
-            role="listbox"
-            aria-multiselectable="true"
+            role="region"
             aria-label={s.list}
         >
             <For
@@ -64,15 +87,11 @@ export default function Outline(props: {
                 fallback={<p class="atlas-facts">{s.filteredOut}</p>}
             >
                 {({ isle, papers }) => (
-                    <section role="group" aria-label={isle.name}>
+                    <section>
                         <button
                             type="button"
                             class="atlas-outline-head"
-                            aria-pressed={
-                                model.choice()?.kind === "isle" &&
-                                (model.choice() as { isle: unknown }).isle ===
-                                    isle
-                            }
+                            aria-pressed={pressed("isle", isle.id)}
                             onClick={() =>
                                 model.setChoice({ kind: "isle", isle })
                             }
@@ -81,53 +100,65 @@ export default function Outline(props: {
                             <b>{isle.name}</b>
                             <small>{s.count(papers.length)}</small>
                         </button>
-                        <For each={papers}>
-                            {(paper) => (
-                                <div
-                                    role="option"
-                                    class="atlas-outline-row"
-                                    data-index={paper.index}
-                                    tabindex={
-                                        (model.chosen().at(-1) ??
-                                            order()[0]) === paper
-                                            ? 0
-                                            : -1
-                                    }
-                                    aria-selected={model
-                                        .chosen()
-                                        .includes(paper)}
-                                    draggable="true"
-                                    onDragStart={(e) =>
-                                        dragPapers(e, [paper.card])
-                                    }
-                                    onClick={(e) =>
-                                        e.shiftKey || e.metaKey
-                                            ? model.toggle(paper)
-                                            : model.choose([paper])
-                                    }
-                                    onDblClick={() => props.onOpen(paper)}
-                                >
-                                    <Mark kind={paper.kind} hue={isle.hue} />
-                                    <b>
-                                        <Title text={paper.title} />
-                                    </b>
-                                    <small>{byline(paper.card)}</small>
-                                    <small>{kindName[paper.kind]}</small>
-                                    <small>{s.citedLine(paper.cited)}</small>
-                                </div>
-                            )}
-                        </For>
+                        <div
+                            role="listbox"
+                            aria-multiselectable="true"
+                            aria-label={isle.name}
+                        >
+                            <For each={papers}>
+                                {(paper) => (
+                                    <div
+                                        role="option"
+                                        class="atlas-outline-row"
+                                        data-index={paper.index}
+                                        tabindex={
+                                            (model.chosen().at(-1) ??
+                                                order()[0]) === paper
+                                                ? 0
+                                                : -1
+                                        }
+                                        aria-selected={model
+                                            .chosen()
+                                            .includes(paper)}
+                                        draggable="true"
+                                        onDragStart={(e) =>
+                                            dragPapers(e, [paper.card])
+                                        }
+                                        onClick={(e) =>
+                                            e.shiftKey || e.metaKey
+                                                ? model.toggle(paper)
+                                                : model.choose([paper])
+                                        }
+                                        onDblClick={() => props.onOpen(paper)}
+                                    >
+                                        <Mark
+                                            kind={paper.kind}
+                                            hue={isle.hue}
+                                        />
+                                        <b>
+                                            <Title text={paper.title} />
+                                        </b>
+                                        <small>{beneath(paper)}</small>
+                                        <small>{kindName[paper.kind]}</small>
+                                        <small>
+                                            {s.citedLine(paper.cited)}
+                                        </small>
+                                    </div>
+                                )}
+                            </For>
+                        </div>
                     </section>
                 )}
             </For>
             <Show when={!model.matches() && props.chart.gaps.length}>
-                <section role="group" aria-label={s.gap}>
+                <section>
                     <h2>{s.gap}</h2>
                     <For each={props.chart.gaps}>
                         {(gap) => (
                             <button
                                 type="button"
                                 class="atlas-outline-row"
+                                aria-pressed={pressed("gap", gap.id)}
                                 onClick={() =>
                                     model.setChoice({ kind: "gap", gap })
                                 }

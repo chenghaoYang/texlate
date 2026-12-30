@@ -1,9 +1,12 @@
 // 常驻底部的提问框：回车提问，⇧回车换行，回答途中发送键变成停止。
 // 点了图上的一项，它先放在框里，等人写下想问什么。
 
-import { batch, createSignal, Show } from "solid-js";
+import { batch, createSignal, createUniqueId, Show } from "solid-js";
 import Icon from "../components/Icon";
+import Room, { tooLong } from "../explore/ask/Room";
 import { s as asking } from "../explore/ask/strings";
+import { liftToasts } from "../ui/bottomBar";
+import { growWith } from "../ui/grow";
 import { composing } from "../ui/keys";
 import type { Draft } from "./draft";
 import { s } from "./strings";
@@ -16,9 +19,15 @@ export default function Composer(props: {
     onAsk(question: string): Promise<boolean>;
     onStop(): void;
 }) {
+    let box!: HTMLDivElement;
+    liftToasts(() => box);
+    const roomId = createUniqueId();
     const [sending, setSending] = createSignal(false);
     const ready = () =>
-        !!props.draft.question() && !props.answering && !sending();
+        !!props.draft.question() &&
+        !tooLong(props.draft.question()) &&
+        !props.answering &&
+        !sending();
     const fill = (text: string, item: ReturnType<Draft["item"]>) =>
         batch(() => {
             props.draft.setText(text);
@@ -63,7 +72,7 @@ export default function Composer(props: {
                 void send();
             }}
         >
-            <div class="insight-ask ui-glass">
+            <div ref={(el) => (box = el)} class="insight-ask ui-glass">
                 <Show when={props.draft.item()}>
                     {(item) => (
                         <div class="insight-about">
@@ -80,12 +89,17 @@ export default function Composer(props: {
                         </div>
                     )}
                 </Show>
+                <Room id={roomId} question={props.draft.question()} />
                 <textarea
-                    ref={(el) => props.ref(el)}
+                    ref={(el) => {
+                        props.ref(el);
+                        growWith(el, () => props.draft.text());
+                    }}
                     rows={1}
-                    maxLength={2000}
                     placeholder={props.draft.item() ? asking.askItem : s.ask}
                     aria-label={s.ask}
+                    aria-describedby={roomId}
+                    aria-invalid={tooLong(props.draft.question()) || undefined}
                     value={props.draft.text()}
                     onInput={(e) => props.draft.setText(e.currentTarget.value)}
                     onKeyDown={onKeyDown}

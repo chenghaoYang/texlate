@@ -9,8 +9,9 @@ import {
     type FlowOptions,
 } from "../blocks/flow/layout";
 import { drawFlow, planFlow } from "../blocks/flow/plan";
-import { layersOf, type Link } from "../blocks/flow/rank";
+import { backward, layersOf, usable, type Link } from "../blocks/flow/rank";
 import { LABEL_HEIGHT, labelWidth } from "../blocks/flow/words";
+import { textWidth } from "../blocks/plot";
 
 const boxes = (ids: string): Box[] =>
     [...ids].map((id) => ({ id, width: 100, height: 40 }));
@@ -114,6 +115,38 @@ describe("分层", () => {
         expect([..."abc"].map((id) => layer.get(id))).toEqual([0, 1, 2]);
         const { routes } = layoutFlow(boxes("cba"), links("ab bc ca"), DOWN);
         expect(routes.filter(({ back }) => back)).toHaveLength(1);
+    });
+
+    /** 层号有没有空着的，除回流外有没有连线不往后走，画出来的坐标有没有算坏 */
+    const sound = (ids: string, all: Link[]): boolean => {
+        const layer = layersOf([...ids], all);
+        const real = usable([...ids], all);
+        const back = backward([...ids], real);
+        const depth = Math.max(...layer.values()) + 1;
+        return (
+            new Set(layer.values()).size === depth &&
+            real.every(
+                ({ source, target }, i) =>
+                    back.has(i) || layer.get(source)! < layer.get(target)!,
+            ) &&
+            !/NaN|null/.test(JSON.stringify(layoutFlow(boxes(ids), all, DOWN)))
+        );
+    };
+
+    it("环断开以后，其余连线都往后走；同两步之间可以连几条", () => {
+        // 策略 → 奖励模型 → 更新 → 策略，奖励模型到更新有两条
+        expect(sound("pur", links("pr ru up ru"))).toBe(true);
+        expect(sound("abcde", links("ac ed ae ec ad ca dc"))).toBe(true);
+        const pairs = ["ab", "ac", "bc", "ba", "ca", "cb"];
+        let graphs = [""];
+        for (let size = 0; size < 4; size++) {
+            graphs = graphs.flatMap((all) =>
+                pairs.map((pair) => `${all} ${pair}`),
+            );
+            expect(graphs.filter((all) => !sound("abc", links(all)))).toEqual(
+                [],
+            );
+        }
     });
 
     it("半路加入的输入排在它去处的前一层，不从头拖一条长线", () => {
@@ -305,6 +338,15 @@ describe("挑排法", () => {
         expect(planFlow(block, 1000).mode).toBe("row");
         expect(planFlow(block, 340).mode).toBe("beside");
         expect(planFlow(flow("ab ac bd cd", "说明。"), 340).mode).toBe("below");
+    });
+
+    it("节点放不下名字里的长词时就不横排，不把一个词断成两截", () => {
+        const block = flow("ab bc cd de", "说明。", "阶段 1–2");
+        block.nodes[2].label = "双向 Transformer";
+        const need = textWidth("Transformer", 13) + 24;
+        for (let width = 400; width <= 1100; width += 10)
+            expect(planFlow(block, width).node).toBeGreaterThanOrEqual(need);
+        expect(planFlow(block, 1100).mode).toBe("row");
     });
 
     it("回路和字占掉的宽度由节点匀出来，图不会比容器宽", () => {

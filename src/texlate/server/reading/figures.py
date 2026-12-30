@@ -11,12 +11,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
 from texlate.latex.tables import strip_fname_quotes
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import DRAWING_ENVS
+from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS, kind_of
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
-    FIGURE_ENVS,
     SUBFIGURE_ENVS,
     TABLE_ENVS,
     Caption,
@@ -27,6 +29,7 @@ from texlate.server.reading.outline import (
 if TYPE_CHECKING:
     from collections.abc import Container, Iterable, Mapping
 
+    from texlate.server.reading.environments import EnvSpec
     from texlate.server.reading.source import PaperSource
 
 #: 能直接显示或能转成 PNG 的格式；没写扩展名时按此顺序查找，与 pdfLaTeX 一致。
@@ -43,10 +46,12 @@ _DRAWING: Final = re.compile(
 #: 题注说明的内容：图片、绘图、表格、伪代码或代码。
 _CONTENT: Final = re.compile(
     rf"{_GRAPHIC.pattern.replace('?P<cmd>', '?:')}|{_DRAWING.pattern}"
-    r"|\\begin\s*\{(?:[a-zN]*tabu|algorithmic|algpseudocode|lstlisting|minted)"
+    rf"|\\begin\s*\{{(?:{'|'.join(sorted(TABULARS | PSEUDOCODE | CODE))})"
 )
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
-_LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
+#: 图片选项里的小数。写错的（``1.2.3``）和长得不像话的不算数，照没有写这一项办。
+_DECIMAL: Final = r"(?:\d{1,9}(?:\.\d*)?|\.\d+)"
+_LENGTH: Final = re.compile(rf"(-?{_DECIMAL})\s*(bp|pt|cm|mm|in)?")
 _BP: Final = {
     "bp": 1.0,
     "pt": 72 / 72.27,
@@ -66,6 +71,11 @@ _ALONE_WIDTH: Final = 0.4
 _EM: Final = 0.025
 _ALONE_WORDS: Final = 4
 _DOCUMENT_ENVS: Final = frozenset({"document", "center", "flushleft", "flushright"})
+#: 装着成段正文的环境。
+_PROSE_KINDS: Final = frozenset({"list", "box", "quote", "abstract", "proof"})
+_PROSE_ENVS: Final = frozenset({"multicols", "appendices"})
+#: 段落到空行或下一个列表项为止。
+_BREAK: Final = re.compile(r"\n[ \t]*\n|\\item(?![A-Za-z@])")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,15 +105,44 @@ class SourceFigure:
     drawn: bool = False
 
 
+def adopt_boxes(view: str, outline: Outline, custom: Mapping[str, EnvSpec]) -> None:
+    r"""``\captionof`` 写在浮动体之外时，把装着它和图表的那个环境认作浮动体。
+
+    取的是同时装着两者的最小环境。里面是成段正文的不算：分栏、列表或整个附录里手工
+    排一张图，图只占其中一段。
+    """
+    for caption in outline.captions:
+        outer = list(caption.env.ancestors())[:-1]
+        own = caption.kind == "sub" or caption.in_options
+        if own or any(env.is_float for env in outer):
+            continue
+        for env in outer:
+            if _holds_prose(env, outline, custom):
+                break
+            if env.base not in TABULARS and _CONTENT.search(
+                view, env.inner, env.inner_end
+            ):
+                env.caption = caption.kind
+                break
+
+
+def _holds_prose(env: Env, outline: Outline, custom: Mapping[str, EnvSpec]) -> bool:
+    return (
+        bool(env.theorem)
+        or env.base in _PROSE_ENVS
+        or kind_of(env.name, custom) in _PROSE_KINDS
+        or any(env.start <= heading.at < env.end for heading in outline.headings)
+    )
+
+
 def find_figures(
     source: PaperSource, outline: Outline, macros: Mapping[str, Macro]
 ) -> list[SourceFigure]:
     """按源码顺序列出全部插图；既无题注也找不到图片的浮动体不列出。"""
     finder = _Finder(source, macros)
     figures: list[SourceFigure] = []
-    covered: list[Env] = []
-    for env in _figure_envs(outline):
-        covered.append(env)
+    covered = list(_floats(outline))
+    for env in covered:
         figures.extend(finder.split(env, outline.captions))
     figures.extend(finder.loose(outline, covered))
     figures = [f for f in figures if f.graphics or f.drawn]
@@ -145,12 +184,12 @@ def _outermost(env: Env, kinds: Container[str]) -> Iterable[Env]:
             yield from _outermost(child, kinds)
 
 
-def _figure_envs(outline: Outline) -> Iterable[Env]:
-    """最外层的插图环境；题注另外声明为插图的小页也算。"""
+def _floats(outline: Outline) -> Iterable[Env]:
+    """最外层的浮动体，按源码顺序。"""
     stack = list(reversed(outline.root.children))
     while stack:
         env = stack.pop()
-        if env.base in FIGURE_ENVS:
+        if env.is_float:
             yield env
         else:
             stack.extend(reversed(env.children))
@@ -173,14 +212,14 @@ class _Finder:
     # ---------------------------------------------------------- 分组
 
     def split(self, env: Env, captions: list[Caption]) -> list[SourceFigure]:
-        """一个插图环境 → 一张或几张图。"""
+        """一个浮动体 → 里面的一张或几张图；表格与算法不算。"""
         inside = [c for c in captions if env.start <= c.at < env.end]
         panels = [c for c in inside if c.kind == "sub"]
         mains = [c for c in inside if c.kind != "sub"]
         graphics = self.graphics(env.start, env.end)
         if len(mains) <= 1:
             main = mains[0] if mains else None
-            if main and main.kind != "figure":
+            if (main.kind if main else env.caption) != "figure":
                 return []
             figure = SourceFigure(env.start, env.end, caption=main, panels=panels)
             figure.number = main.number if main else ""
@@ -226,14 +265,13 @@ class _Finder:
         )
 
     def loose(self, outline: Outline, covered: list[Env]) -> list[SourceFigure]:
-        r"""插图环境之外的图：带 ``\captionof{figure}`` 的，或独占一段的大图。"""
+        r"""浮动体之外的图：带 ``\captionof{figure}`` 的，或独占一段的大图。"""
         out: list[SourceFigure] = []
         taken = [(e.start, e.end) for e in covered]
         for caption in outline.captions:
             if caption.kind != "figure" or _inside(caption.at, taken):
                 continue
-            box = content_box(self.view, caption)
-            start, end = (box.start, box.end) if box else self._surroundings(caption.at)
+            start, end = self._surroundings(caption, taken)
             figure = SourceFigure(start, end, caption.number, caption=caption)
             self._fill(figure, self.graphics(start, end))
             taken.append((start, end))
@@ -263,10 +301,25 @@ class _Finder:
         words = re.sub(r"\\[A-Za-z@]+\*?|\[[^\]]*\]|\{[^{}]*\}|[^A-Za-z]", " ", rest)
         return graphic.width >= _ALONE_WIDTH and len(words.split()) < _ALONE_WORDS
 
-    def _surroundings(self, at: int) -> tuple[int, int]:
-        """题注所在的段落；写在导言区时是包着它的那对花括号。"""
+    def _surroundings(
+        self, caption: Caption, taken: list[tuple[int, int]]
+    ) -> tuple[int, int]:
+        """题注没有和图放进同一个环境时，它说明的是哪一段；``taken`` 已经归了别的图。
+
+        从同一段里它前面的第一张图算起，到它为止；前面没有图就取后面的，都没有时取整
+        段。写在导言区时取包着它的那对花括号。
+        """
+        at, env = caption.at, caption.env
         if at >= self.source.body:
-            return self._paragraph(at)
+            start, end = self._paragraph(at)
+            start = max([start, env.inner, *(b for _, b in taken if b <= at)])
+            drawn = (match.start() for match in _DRAWING.finditer(self.view, start, at))
+            first = min([*(g.at for g in self.graphics(start, at)), *drawn], default=at)
+            if first < at:
+                boxes = (c.start for c in env.children if c.start <= first < c.end)
+                return next(boxes, first), caption.end + 1
+            end = min(end, env.inner_end)
+            return at if self.graphics(at, end) else start, end
         depth = 0
         for start in range(at, -1, -1):
             depth += {"}": 1, "{": -1}.get(self.view[start], 0)
@@ -275,11 +328,11 @@ class _Finder:
         return at, self.source.body
 
     def _paragraph(self, at: int) -> tuple[int, int]:
-        breaks = re.compile(r"\n[ \t]*\n")
+        check()
         start = self.source.body
-        for match in breaks.finditer(self.view, self.source.body, at):
+        for match in _BREAK.finditer(self.view, self.source.body, at):
             start = match.end()
-        after = breaks.search(self.view, at, self.source.end)
+        after = _BREAK.search(self.view, at, self.source.end)
         return start, after.start() if after else self.source.end
 
     # ---------------------------------------------------------- 图片文件
@@ -296,16 +349,20 @@ class _Finder:
         return out
 
     def graphics(self, start: int, end: int) -> list[Graphic]:
-        """区间内能找到文件的图片，按出现顺序。"""
+        """区间内能找到文件的图片，按出现顺序；只写在定义里、还没用到的不算。"""
+        check()
+        defined = self.source.definitions(start, end)
         out = [
             found
             for match in _GRAPHIC.finditer(self.view, start, end)
-            if (found := self._graphic(self.view, match, match.start()))
+            if not _inside(match.start(), defined)
+            and (found := self._graphic(self.view, match, match.start()))
         ]
         if self.macros:
             names = "|".join(map(re.escape, self.macros))
             for call in re.finditer(rf"\\({names})(?![A-Za-z@])", self.view[start:end]):
-                out.extend(self._called(call[1], start + call.start()))
+                if not _inside(start + call.start(), defined):
+                    out.extend(self._called(call[1], start + call.start()))
         out.sort(key=lambda g: g.at)
         return out
 
@@ -348,7 +405,7 @@ class _Finder:
         path = self.resolve(name)
         if path is None:
             return None
-        page = re.search(r"\bpage\s*=\s*(\d+)", options)
+        page = re.search(r"\bpage\s*=\s*(\d{1,9})", options)
         return Graphic(
             path=path,
             at=at,
@@ -378,16 +435,6 @@ class _Finder:
 
 def _inside(at: int, spans: Iterable[tuple[int, int]]) -> bool:
     return any(start <= at < end for start, end in spans)
-
-
-def content_box(view: str, caption: Caption) -> Env | None:
-    """写在浮动体之外的题注：同时装着它和它说明的内容的最小环境；没有时为 ``None``。"""
-    for env in caption.env.ancestors():
-        if env.name == "document":
-            break
-        if _CONTENT.search(view, env.inner, env.inner_end):
-            return env
-    return None
 
 
 def caption_spans(
@@ -446,15 +493,16 @@ def _trim(options: str) -> tuple[float, float, float, float] | None:
 
 def relative_width(options: str) -> float:
     """图片选项里写的宽度占行宽的比例；没有写时按半行算，按字号定大小的是图标。"""
-    if em := re.search(r"\b(?:width|height)\s*=\s*([\d.]+)\s*(?:em|ex)\b", options):
+    number = rf"\s*=\s*({_DECIMAL})\s*"
+    if em := re.search(rf"\b(?:width|height){number}(?:em|ex)\b", options):
         return float(em[1]) * _EM
     match = re.search(
-        r"\bwidth\s*=\s*([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth|hsize)", options
+        rf"\bwidth\s*=\s*({_DECIMAL}|)\s*\\(?:linewidth|textwidth|columnwidth|hsize)",
+        options,
     )
     if match:
-        return float(match[1]) if match[1].strip(".") else 1.0
-    match = re.search(r"\bwidth\s*=\s*([\d.]+)\s*(cm|in|pt|mm|bp)", options)
-    if match:
+        return float(match[1] or 1)
+    if match := re.search(rf"\bwidth{number}(cm|in|pt|mm|bp)", options):
         return min(1.0, float(match[1]) * _BP[match[2]] / 397)
-    scale = re.search(r"\bscale\s*=\s*([\d.]+)", options)
+    scale = re.search(rf"\bscale{number}(?![\d.])", options)
     return min(1.0, float(scale[1])) if scale else 0.5

@@ -8,7 +8,7 @@ import type {
     Cite,
     PaperCard,
 } from "../../api/client";
-import { titleOf } from "../papers";
+import { shortOf, titleOf } from "../papers";
 
 export type Kind = AtlasNode["kind"];
 export const KINDS: readonly Kind[] = ["library", "cited", "candidate"];
@@ -28,11 +28,16 @@ export interface Paper {
     keywords: string[];
     card: PaperCard;
     title: string;
-    /** 地图上放不下全名时的短名 */
+    /** 放不下全名时怎么称呼：有名字用名字，没有就是题目里能单独看懂的一截 */
     short: string;
-    /** 点最大画多大，像素；面积按被引篇数算 */
+    /** 大家叫惯、题目里却没有写到的名字，如 CLIP；写题目时要一起写，才认得出是同一篇 */
+    alias: string;
+    /** 点最大画多大，像素；见 dotSize */
     r: number;
 }
+
+/** 点画多大，像素：面积跟着被引篇数走，share 是占全图最多那篇的几成 */
+export const dotSize = (share: number): number => 5 + 6 * Math.sqrt(share);
 
 export interface Isle {
     index: number;
@@ -81,6 +86,7 @@ export interface Chart {
     gaps: Gap[];
     /** 每篇论文的关系，从强到弱 */
     ties: Tie[][];
+    /** 库外的论文收入以后键会变，用原来的 arxiv: 键照样找得到 */
     paper(key: string): Paper | undefined;
     isle(id: string): Isle | undefined;
 }
@@ -91,13 +97,6 @@ const monthOf = (node: AtlasNode, card: PaperCard): number | undefined => {
     if (year) return Number(year) * 12 + Number(month) - 1;
     return node.year === null ? undefined : Math.floor(node.year * 12 + 0.061);
 };
-
-/** 冒号前若是方法名就用它，如「DeepSeek-R1：…」；间隔号后面是批注，不写在图上 */
-export function shortTitle(title: string): string {
-    const [name] = title.split(" · ", 1);
-    const [head, rest] = name.split(/[:：]\s*/, 2);
-    return rest && head.length <= 24 ? head.trim() : name;
-}
 
 const RANK: Record<Kind, number> = { library: 0, cited: 1, candidate: 2 };
 
@@ -143,7 +142,10 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
             keywords: node.keywords,
             card,
             title,
-            short: shortTitle(title),
+            short: shortOf(card, zh),
+            alias: title.toLowerCase().includes(card.nick.toLowerCase())
+                ? ""
+                : card.nick,
             r: 0,
         };
         byKey.set(node.key, paper);
@@ -162,7 +164,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     });
     const papers = [...byKey.values()];
     const most = Math.max(1, ...papers.map((paper) => paper.cited));
-    for (const paper of papers) paper.r = 5 + 6 * Math.sqrt(paper.cited / most);
+    for (const paper of papers) paper.r = dotSize(paper.cited / most);
     const ties: Tie[][] = papers.map(() => []);
     for (const { source, target, ...edge } of atlas.edges) {
         const from = byKey.get(source);
@@ -174,6 +176,9 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     }
     for (const list of ties) list.sort((a, b) => b.weight - a.weight);
     const isleById = (id: string) => isles.find((isle) => isle.id === id);
+    const outside = new Map(
+        papers.map((paper) => [`arxiv:${paper.card.arxiv_id}`, paper]),
+    );
     const gaps = atlas.gaps.flatMap((gap): Gap[] => {
         const [a, b] = gap.clusters.map(isleById);
         if (!a || !b) return [];
@@ -186,10 +191,14 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         isles,
         gaps,
         ties,
-        paper: (key) => byKey.get(key),
+        paper: (key) => byKey.get(key) ?? outside.get(key),
         isle: isleById,
     };
 }
+
+/** 写全一篇用的大字与小字。题目里没有大家叫惯的名字时，名字用大字，题目写在下面 */
+export const headOf = ({ alias, title }: Paper): [string, string] =>
+    alias ? [alias, title] : [title, ""];
 
 export const otherEnd = (tie: Tie, paper: Paper): Paper =>
     tie.from === paper ? tie.to : tie.from;

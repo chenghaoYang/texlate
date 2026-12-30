@@ -20,6 +20,7 @@ from texlate.server._common import published_input_root
 from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS
 from texlate.server.reading.front import read_front
 from texlate.server.reading.inline import InlineReader, plain
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import open_paper, spans_of
 
 if TYPE_CHECKING:
@@ -29,12 +30,12 @@ if TYPE_CHECKING:
     from texlate.server.reading.environments import Span
     from texlate.server.reading.paper import Paper, PlacedChunk
 
-#: 一页容纳的英文字符数。
-_ROOM: Final = 1300
+#: 一页容纳的英文字符数，按 web/src/home/home.css 里那一页的字号与行距算。
+_ROOM: Final = 1700
 #: 题目、标题与图表除文字外还占的高度，折算成字符。
-_SPACE: Final = {"title": 260, "heading": 110, "figure": 340, "table": 340}
+_SPACE: Final = {"title": 500, "heading": 150, "figure": 520, "table": 520}
 #: 剩下的地方放不下一段、但已经用掉这么多时才换页，免得留下大片空白。
-_FULL: Final = 0.55
+_FULL: Final = 0.6
 #: 没有源码可查时，各种译块按什么显示。
 _KINDS: Final = {
     "para": "para",
@@ -91,7 +92,10 @@ def read_proof(
 
     ``chunks`` 是库里的译块行。没有译块的论文没有校样，``pages`` 为空。
     """
-    paper = open_paper(folder, row, spans_of(chunks))
+    try:
+        paper = open_paper(folder, row, spans_of(chunks))
+    except TooComplexError:  # 照没有源码的论文办，译块按库里的先后显示
+        paper = None
     marks = _marks(folder, row) if paper else {}
     reader = paper.reader if paper else InlineReader()
     pages = _paginate(_in_order(paper, chunks))
@@ -137,17 +141,20 @@ def _settled(chunk: Mapping[str, Any]) -> bool:
 
 
 def _current(shares: list[float]) -> int:
-    """译了一部分的第一页；没有时取第一页还没译的，全部译完时回到开头。"""
-    begun = (i for i, share in enumerate(shares) if 0 < share < 1)
-    waiting = (i for i, share in enumerate(shares) if share < 1)
-    return next(begun, next(waiting, 0))
+    """正文按先后翻译，所以是还没译完的第一页；全部译完时回到开头。
+
+    不能找「译了一部分」的：代码之类不用译的段落一开始就算完成，它们散在附录里。
+    """
+    return next((i for i, share in enumerate(shares) if share < 1), 0)
 
 
 def _sections(paper: Paper | None, pages: list[_Page]) -> Iterator[tuple[int, _Part]]:
     """各章标题和它所在的页；只取最高一级，读不出级别时每个标题都算。"""
-    headings = paper.outline.headings if paper else []
-    top = min((heading.level for heading in headings), default=0)
-    spans = [(each.start, each.end) for each in headings if each.level == top]
+    spans: list[Span] = []
+    if paper:
+        top = paper.outline.top_level
+        headings = paper.outline.headings
+        spans = [(each.start, each.end) for each in headings if each.level <= top]
     for index, page in enumerate(pages):
         for part in page.parts:
             if part.kind == "heading" and (

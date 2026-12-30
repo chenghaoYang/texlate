@@ -12,6 +12,8 @@ import {
     uiTheme,
     paperTheme,
 } from "../theme/preferences";
+import { TYPE_KEY } from "../typography/settings";
+import { colorOf, contrast } from "./_color";
 
 beforeAll(() => {
     const style = document.createElement("style");
@@ -27,30 +29,7 @@ beforeAll(() => {
     return () => style.remove();
 });
 
-function parseHex(hex: string): [number, number, number] {
-    const raw = hex.trim().replace(/^#/, "");
-    const full =
-        raw.length === 3
-            ? raw[0]! + raw[0]! + raw[1]! + raw[1]! + raw[2]! + raw[2]!
-            : raw;
-    const n = parseInt(full, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function relLum(hex: string): number {
-    const [r, g, b] = parseHex(hex);
-    const lin = (v: number) => {
-        const s = v / 255;
-        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-function contrastRatio(a: string, b: string): number {
-    const l1 = relLum(a);
-    const l2 = relLum(b);
-    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-}
+const ratioOf = (a: string, b: string) => contrast(colorOf(a), colorOf(b));
 
 function parseCssVars(block: string): Record<string, string> {
     const out: Record<string, string> = {};
@@ -77,29 +56,29 @@ function expectWcagAA(label: string, v: Record<string, string>) {
     const panel = v["--panel"]!;
     const paper = v["--paper"]!;
     expect(
-        contrastRatio(v["--ink-2"]!, panel),
+        ratioOf(v["--ink-2"]!, panel),
         `${label} ink-2 on panel`,
     ).toBeGreaterThanOrEqual(4.8);
     expect(
-        contrastRatio(v["--ink-2"]!, paper),
+        ratioOf(v["--ink-2"]!, paper),
         `${label} ink-2 on paper`,
     ).toBeGreaterThanOrEqual(4.8);
     expect(
-        contrastRatio(v["--ink-3"]!, panel),
+        ratioOf(v["--ink-3"]!, panel),
         `${label} ink-3 on panel`,
     ).toBeGreaterThanOrEqual(4.5);
     expect(
-        contrastRatio(v["--ink-3"]!, paper),
+        ratioOf(v["--ink-3"]!, paper),
         `${label} ink-3 on paper`,
     ).toBeGreaterThanOrEqual(4.5);
     for (const key of ["--cinnabar", "--cinnabar-deep", "--pine"] as const) {
         expect(
-            contrastRatio(v[key]!, panel),
+            ratioOf(v[key]!, panel),
             `${label} ${key} on panel`,
         ).toBeGreaterThanOrEqual(4.5);
     }
     expect(
-        contrastRatio(v["--on-accent"]!, v["--cinnabar"]!),
+        ratioOf(v["--on-accent"]!, v["--cinnabar"]!),
         `${label} on-accent on cinnabar`,
     ).toBeGreaterThanOrEqual(4.5);
 }
@@ -137,7 +116,7 @@ describe("成套界面配色", () => {
                     "--danger",
                 ]) {
                     expect(
-                        contrastRatio(vars[key]!, vars["--on-accent"]!),
+                        ratioOf(vars[key]!, vars["--on-accent"]!),
                     ).toBeGreaterThanOrEqual(4.5);
                 }
                 for (const key of [
@@ -148,7 +127,7 @@ describe("成套界面配色", () => {
                 ]) {
                     for (const surface of ["--paper", "--panel"]) {
                         expect(
-                            contrastRatio(vars[key]!, vars[surface]!),
+                            ratioOf(vars[key]!, vars[surface]!),
                         ).toBeGreaterThanOrEqual(4.5);
                     }
                 }
@@ -198,7 +177,7 @@ describe("界面和阅读纸色相互独立", () => {
                     "--page-danger",
                 ] as const)
                     expect(
-                        contrastRatio(p.style[key], p.style["--page-bg-color"]),
+                        ratioOf(p.style[key], p.style["--page-bg-color"]),
                         choice + key,
                     ).toBeGreaterThanOrEqual(4.5);
                 if (choice === "auto") expect(p.scheme).toBe(scheme);
@@ -206,22 +185,26 @@ describe("界面和阅读纸色相互独立", () => {
             }
         });
     }
-    it("跨标签同步，不将命名纸色写入界面设置", () => {
+    it("跨标签同步纸色，浅色与深色外观各记一种", () => {
         const dispose = watchAppearance();
+        const elsewhere = (key: string, value: string) => {
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+        };
         try {
             uiTheme.set("light");
-            localStorage.setItem("texlate-paper-theme", "onedark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-paper-theme" }),
+            elsewhere(
+                TYPE_KEY,
+                JSON.stringify({
+                    preset: "paper",
+                    changes: { paper: { light: "onedark", dark: "mocha" } },
+                }),
             );
             expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
             expect(interfaceScheme()).toBe("light");
-            localStorage.setItem("texlate-ui-theme", "dark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-ui-theme" }),
-            );
+            elsewhere("texlate-ui-theme", "dark");
             expect(interfaceScheme()).toBe("dark");
-            expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
+            expect(currentPdfTheme()).toBe(PAPER_THEMES.mocha);
         } finally {
             dispose();
         }
@@ -244,9 +227,7 @@ describe("界面和阅读纸色相互独立", () => {
             media.dispatchEvent(new Event("change"));
             expect(pref.interfaceScheme()).toBe("light");
             pref.applyInterfaceTheme(document.documentElement);
-            expect(palette.currentPdfTheme()).toMatchObject({
-                background: "#ffffff",
-            });
+            expect(palette.currentPdfTheme()).toBe(catalog.PAPER_THEMES.ivory);
             pref.uiTheme.set("light");
             pref.paperTheme.set("sepia");
             media.matches = true;
@@ -271,15 +252,12 @@ describe("Wave 3A: CSS 与静态资源卫生契约", () => {
         expect(insp).not.toContain('[data-theme="dark"]');
     });
 
-    it("panes.css 抽离零权重共享正文排版并使用 --page-*；guide.css 复用 skel-sweep", () => {
+    it("网页版论文与 alphaXiv 导读共用一套零权重的正文排版，颜色都取纸面的", () => {
         const panes = read("src/styles/panes.css");
-        const guide = read("src/styles/guide.css");
-        expect(panes).toContain(":where(.pane-html-body, .guide-body)");
+        expect(panes).toContain(":where(.pane-html-body, .rd-overview-body)");
         expect(panes).toContain("var(--page-line)");
         expect(panes).toContain("var(--page-chip)");
         expect(panes).toContain("var(--page-danger)");
-        expect(guide).toContain("animation: skel-sweep");
-        expect(guide).not.toContain("@keyframes guide-sweep");
     });
 
     it("index.html favicon 配色同步为 #b23a1f", () => {

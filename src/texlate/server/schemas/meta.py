@@ -18,7 +18,10 @@ class CompilerAvailability(BaseModel):
 
 
 class LocalHealthResponse(BaseModel):
-    """本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。"""
+    """本地单机模式下的 ``GET /api/health`` 响应。
+
+    ``agents`` 是本机已安装、能调用的助手；``finder`` 是能不能在访达里显示文件。
+    """
 
     ok: bool
     version: str
@@ -26,6 +29,7 @@ class LocalHealthResponse(BaseModel):
     started_at: str
     compilers: CompilerAvailability
     agents: list[AgentName]
+    finder: bool
     data_dir: str
 
 

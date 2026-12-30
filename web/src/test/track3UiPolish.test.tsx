@@ -1,64 +1,19 @@
 // @vitest-environment jsdom
 // Track 3 前端像素级 UI 抛光回归测试：
-// - formatStatsPill 紧凑格式（有 token 用量时省去引擎名，无用量时回退引擎名）
-// - ReaderShell 统计弹层结构：.stats-pop-head > .pop-close 直接子级 + SVG 关闭图标
 // - PopoverCard 视口顶边钳位 top >= 8 + ResizeObserver 撑高后自动重排与卸载断开
-// - 样式契约断言（reader / cite / panes / tasklist / progress / discover / select）
+// - 样式契约断言（reader / cite / panes / tasklist / progress / select）
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 
-const mocks = vi.hoisted(() => ({
-    tasks: vi.fn(),
-    snapshot: vi.fn(),
-    reader: vi.fn(),
-    files: vi.fn(),
-    refsKept: vi.fn(),
-    refsLookup: vi.fn(),
-    putPosition: vi.fn(),
-}));
-
-vi.mock("../api/client", async (importOriginal) => {
-    const mod = await importOriginal<typeof import("../api/client")>();
-    return {
-        ...mod,
-        api: {
-            ...mod.api,
-            tasks: mocks.tasks,
-            snapshot: mocks.snapshot,
-            reader: mocks.reader,
-            files: mocks.files,
-            refsKept: mocks.refsKept,
-            refsLookup: mocks.refsLookup,
-            putPosition: mocks.putPosition,
-        },
-    };
-});
-
-import ReaderShell, { formatStatsPill } from "../reader/ReaderShell";
 import { cardPlacement, PopoverCard } from "../reader/cards/PopoverCard";
-import { t } from "../i18n";
-import { snap } from "./fakes";
 
 let dispose: (() => void) | undefined;
 
 const readCss = (name: string) =>
     readFileSync(resolve(process.cwd(), "src/styles", name), "utf8");
-
-beforeEach(() => {
-    document.body.innerHTML = "";
-    localStorage.clear();
-    sessionStorage.clear();
-    mocks.tasks.mockReset().mockResolvedValue([]);
-    mocks.snapshot.mockReset();
-    mocks.reader.mockReset();
-    mocks.files.mockReset().mockResolvedValue({ artifacts: {} });
-    mocks.refsKept.mockReset().mockResolvedValue({ kept: {} });
-    mocks.refsLookup.mockReset().mockResolvedValue({ meta: {} });
-    mocks.putPosition.mockReset().mockResolvedValue(undefined);
-});
 
 afterEach(() => {
     dispose?.();
@@ -66,104 +21,6 @@ afterEach(() => {
     document.body.innerHTML = "";
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-});
-
-describe("Track 3: formatStatsPill 与 ReaderShell 统计弹层结构", () => {
-    it("有 token 用量时输出紧凑用量与缓存命中率，省略引擎名；无用量时回退引擎名", () => {
-        expect(
-            formatStatsPill(
-                {
-                    tokens: 368_700,
-                    prompt: 300_000,
-                    completion: 68_700,
-                    cacheHitRate: 0.612,
-                },
-                "hjfy-pdflatex",
-            ),
-        ).toBe("368.7k tok · 61%");
-
-        expect(
-            formatStatsPill(
-                { tokens: 12_300, prompt: 0, completion: 12_300 },
-                "xelatex",
-            ),
-        ).toBe("12.3k tok");
-
-        expect(formatStatsPill({ tokens: 0 }, "hjfy-pdflatex")).toBe(
-            "hjfy-pdflatex",
-        );
-        expect(formatStatsPill(null, null)).toBe("");
-    });
-
-    it("ReaderShell 顶栏统计按钮使用 .tb-stats-text，统计弹层关闭按钮直挂 .stats-pop-head 且为 SVG 图标", async () => {
-        mocks.snapshot.mockResolvedValue(
-            snap("t_stats", {
-                status: "done",
-                published_engine: "hjfy-pdflatex",
-                model: "very-long-model-identifier-for-truncation-check",
-                counters: { tokens: 368_700 },
-                usage: {
-                    prompt_tokens: 300_000,
-                    completion_tokens: 68_700,
-                    cached_tokens: 183_000,
-                },
-            }),
-        );
-        mocks.reader.mockResolvedValue({
-            view: "html",
-            alignment: { kind: "pages" },
-            documents: {},
-            reading: { mode: "split", sync: true },
-        });
-        vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-            Promise.resolve(
-                new Response(
-                    JSON.stringify({
-                        chunks: [{ seq: 0, en: "a", zh: "甲", status: "ok" }],
-                    }),
-                    { status: 200 },
-                ),
-            ),
-        );
-
-        dispose = render(
-            () => ReaderShell({ taskId: "t_stats" }),
-            document.body,
-        );
-        await vi.waitFor(() => {
-            expect(
-                document.querySelector(".tb-stats"),
-                document.body.innerHTML,
-            ).not.toBeNull();
-        });
-
-        const statsBtn =
-            document.querySelector<HTMLButtonElement>(".tb-stats")!;
-        expect(
-            statsBtn.querySelector(".tb-stats-text")?.textContent?.trim(),
-        ).toBe("368.7k tok · 61%");
-
-        statsBtn.click();
-        await vi.waitFor(() => {
-            expect(document.querySelector(".stats-pop-head")).not.toBeNull();
-        });
-
-        const directClose = document.querySelector<HTMLButtonElement>(
-            ".stats-pop-head > .pop-close",
-        );
-        expect(directClose).not.toBeNull();
-        expect(document.querySelector(".stats-pop-meta .pop-close")).toBeNull();
-        expect(directClose!.querySelector("svg.tx-icon")).not.toBeNull();
-        expect(directClose!.textContent?.trim()).toBe("");
-
-        // 截断的模型名 tooltip 包含完整模型 ID
-        const modelEl =
-            document.querySelector<HTMLSpanElement>(".stats-pop-model")!;
-        expect(modelEl).not.toBeNull();
-        expect(modelEl.getAttribute("title")).toBe(
-            `${t.reader.statsModel}: very-long-model-identifier-for-truncation-check`,
-        );
-    });
 });
 
 describe("Track 3: PopoverCard 视口钳位与 ResizeObserver", () => {
@@ -248,18 +105,6 @@ describe("Track 3: PopoverCard 视口钳位与 ResizeObserver", () => {
 
 describe("Track 3: CSS 响应式与防裁切契约", () => {
     it("各样式表包含关键防溢出与窄屏适配规则", () => {
-        const reader = readCss("reader.css");
-        expect(reader).toContain(".tb-stats-text");
-        expect(reader).toContain(".stats-pop-head > .pop-close");
-        expect(reader).toContain(".reader-toolbar .tb-stats");
-        expect(reader.indexOf(".reader-toolbar .tb-stats")).toBeGreaterThan(
-            reader.indexOf(".reader-toolbar .tb-btn"),
-        );
-        expect(reader).toContain("max-width: 170px");
-        expect(reader).toMatch(
-            /@media \(max-width: 1399px\)\s*\{\s*\.reader-toolbar \.tb-stats\s*\{\s*max-width:\s*140px;/s,
-        );
-
         const cite = readCss("cite.css");
         expect(cite).toMatch(/\.cite-card-foot\s*\{[^}]*flex-wrap:\s*wrap/s);
 
@@ -270,11 +115,6 @@ describe("Track 3: CSS 响应式与防裁切契约", () => {
 
         const progress = readCss("progress.css");
         expect(progress).toContain("@media (max-width: 680px)");
-
-        const discover = readCss("discover.css");
-        expect(discover).toMatch(
-            /@media \(max-width: 640px\)\s*\{[^}]*\.disc-search/s,
-        );
 
         const select = readCss("select.css");
         expect(select).toContain("gap: 4px");

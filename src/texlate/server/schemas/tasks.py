@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from texlate.server.schemas.art import Art  # noqa: TC001 -- pydantic 运行时需要
 from texlate.server.schemas.common import (
     ChunkStatus,
     EngineName,
@@ -115,7 +116,10 @@ class TaskOptions(BaseModel):
 
 
 class TaskSnapshot(BaseModel):
-    """单任务完整快照（``GET /api/task/{task_id}`` 与 SSE ``snapshot`` 帧）。"""
+    """单任务完整快照（``GET /api/task/{task_id}`` 与 SSE ``snapshot`` 帧）。
+
+    ``art`` 是没有首页图时的封面图案，随题目而定。
+    """
 
     task_id: str
     kind: TaskKind
@@ -130,6 +134,7 @@ class TaskSnapshot(BaseModel):
     artifacts: dict[str, str]
     published_rev: int
     last_seq: int
+    art: Art
     published_engine: PublishedEngine | None = omit_none()
     stage: TaskStage | None = omit_none()
     title: str | None = omit_none()
@@ -164,6 +169,7 @@ class TaskListItem(BaseModel):
     published_rev: int
     published_engine: PublishedEngine | None
     last_seq: int
+    art: Art
     readable: bool = False
     last_read_at: float | None = omit_none()
     trashed_at: float | None = omit_none()
@@ -259,7 +265,7 @@ class TaskTrashRequest(BaseModel):
 
 
 class TaskTrashResponse(BaseModel):
-    """``POST /api/tasks/trash`` 响应。"""
+    """``POST /api/tasks/trash`` 响应；``task_ids`` 不含已经永久删除的。"""
 
     task_ids: list[str]
     trashed: bool

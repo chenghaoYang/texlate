@@ -10,7 +10,13 @@ from datetime import date
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from texlate.server.explore.grouping import Centre, centre_of, features, weigh
+from texlate.server.explore.grouping import (
+    Centre,
+    centre_of,
+    features,
+    named,
+    weigh,
+)
 from texlate.server.explore.text import Vector, counts
 
 if TYPE_CHECKING:
@@ -29,6 +35,8 @@ _VIEWS = 20
 _COUPLED, _DIRECT = 5.0, 3.0
 #: 两篇论文有这么多位共同作者才算同一批人，一位多半是重名
 _COAUTHORS = 2
+#: 与一个方向接近到这个程度才算属于它，否则只是沾边
+BELONGS = 0.45
 
 
 @dataclass(slots=True)
@@ -68,6 +76,16 @@ class Candidate:
     score: float = 0
 
     @property
+    def home(self) -> str:
+        """属于哪个方向；和哪个都只是沾边时为空。"""
+        return self.theme if self.fit >= BELONGS else ""
+
+    @property
+    def favoured(self) -> bool:
+        """比起库里的论文，更像用户保存过或想多看的那一篇。"""
+        return self.liked > self.alike
+
+    @property
     def warmth(self) -> float | None:
         """同龄论文里浏览量超过了多少，0 到 1；没有浏览数据时为空。"""
         if self.heat is None:
@@ -90,9 +108,21 @@ class Facts:
         self._corpus = corpus
         self._material = material
         self._today = today
-        self._centres = {theme.id: _centre(corpus, theme) for theme in themes}
+        self._centres = {
+            theme.id: centre_of(corpus, theme.name, theme.papers)
+            for theme in themes
+            if theme.papers
+        }
         self._reach = {
-            theme.id: _reach(corpus, theme, self._centres[theme.id]) for theme in themes
+            theme.id: _reach(corpus, theme, self._centres[theme.id])
+            for theme in themes
+            if theme.papers
+        }
+        #: 用户选了、库里还没有论文的方向，各包含哪些主题
+        self._wished = {
+            theme.id: {topic.id for topic in named(theme.name)}
+            for theme in themes
+            if not theme.papers
         }
         self._peers = {
             key: Centre(features(paper.topics), corpus.vector(key))
@@ -123,13 +153,12 @@ class Facts:
         corpus = self._corpus
         topics, words = self._read(card)
         out = Candidate(card, topics, words, age=age_of(card, self._today))
-        fits = sorted(
-            (
-                (centre.closeness(topics, words) / self._reach[tid], tid)
-                for tid, centre in self._centres.items()
-            ),
-            reverse=True,
-        )
+        fits = [
+            (centre.closeness(topics, words) / self._reach[tid], tid)
+            for tid, centre in self._centres.items()
+        ]
+        fits += [(_within(topics, own), tid) for tid, own in self._wished.items()]
+        fits.sort(reverse=True)
         if fits:
             out.fit, out.theme = fits[0]
         if len(fits) > 1:
@@ -227,19 +256,19 @@ def _words(title: str, abstract: str) -> Vector:
     return counts(((title, 3.0), (abstract, 1.0)))
 
 
-def _centre(corpus: Corpus, theme: Theme) -> Centre:
-    """方向的中心；还没有论文的方向以名字和关键词为准。"""
-    name = theme.name if theme.papers else "; ".join((theme.name, *theme.keywords))
-    return centre_of(corpus, name, theme.papers)
-
-
 def _reach(corpus: Corpus, theme: Theme, centre: Centre) -> float:
     """这个方向自己的论文平均有多接近中心；题材杂的方向标准相应放低。"""
     own = [
         centre.closeness(corpus.papers[key].topics, corpus.space.shared(key))
         for key in theme.papers
     ]
-    return max(0.35, sum(own) / len(own)) if own else 0.6
+    return max(0.35, sum(own) / len(own))
+
+
+def _within(topics: Mapping[str, float], own: Collection[str]) -> float:
+    """一篇论文谈的主题有多少落在这个范围里，0 到 1。"""
+    total = sum(topics.values())
+    return sum(topics.get(tid, 0.0) for tid in own) / total if total else 0.0
 
 
 def _best_places(
@@ -264,4 +293,4 @@ def _references(corpus: Corpus) -> dict[str, list[str]]:
     return dict(out)
 
 
-__all__ = ["Candidate", "Facts", "age_of", "topics_of"]
+__all__ = ["BELONGS", "Candidate", "Facts", "age_of", "topics_of"]

@@ -3,9 +3,8 @@
 //  1. base.css / palette.ts —— html[data-theme] 提权 + inline colorScheme 防 pdf_viewer.css 渗漏
 //  2. App.tsx / arxivId.ts —— parseHash %2F 解码、精确路由段匹配、hjfy.top 前缀识别
 //  3. Route ErrorBoundary —— hashchange 自动复位、恢复链接可用且顶导航存活
-//  4. Discover —— 模块级 loading/failed 防并发与空去重终止翻页
-//  5. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
-//  6. SuggestList / home/health / api/rest —— SuggestList 点击收起、health 快速重挂自愈、taskId 编码与 abort listener 清理
+//  4. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
+//  5. api/rest —— taskId 编码
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -16,8 +15,6 @@ const mocks = vi.hoisted(() => ({
     snapshot: vi.fn(),
     deleteTask: vi.fn(),
     health: vi.fn(),
-    discoverFeed: vi.fn(),
-    discoverSearch: vi.fn(),
     openTaskEvents: vi.fn(),
 }));
 
@@ -26,27 +23,13 @@ vi.mock("../api/client", async (importOriginal) => {
     return clientModuleMock(importOriginal, mocks);
 });
 
-import type { DiscoverPaper } from "../api/client";
 import * as router from "../router";
 import { hrefOf, parseHash } from "../router";
-import { createHomeHealth } from "../home/health";
-import { parseArxivId } from "../home/search";
-import { createHomeSuggest } from "../home/search";
-import SuggestList from "../home/SuggestList";
-import { t } from "../i18n";
-import Discover from "../pages/Discover";
+import { parseArxivId } from "../arxivId";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { applyInterfaceTheme, paperTheme } from "../theme/preferences";
 import { handlersOf, mkChannel, mkSnap, trackWatches } from "./_taskkit";
-import { mountToBody } from "./helpers";
-
-/** fakeTimers 下兼容的沉降工具（避免 _taskkit.flush 的 setTimeout(0) 挂死） */
-const flush = async () => {
-    await vi.advanceTimersByTimeAsync(0);
-    await Promise.resolve();
-    await Promise.resolve();
-};
 
 const snap = mkSnap();
 const used: string[] = [];
@@ -156,34 +139,6 @@ describe("P1: parseHash 与 hjfy.top 前缀", () => {
     });
 });
 
-describe("P1: Discover 模块状态与翻页空去重", () => {
-    it("翻页返回全重复条目时置 endFeed 隐藏加载更多", async () => {
-        const page1: DiscoverPaper[] = Array.from({ length: 24 }, (_, i) => ({
-            universal_paper_id: `2501.${String(i).padStart(5, "0")}`,
-            title: `P${i}`,
-        }));
-        mocks.discoverFeed
-            .mockResolvedValueOnce({ papers: page1 })
-            .mockResolvedValueOnce({ papers: page1 });
-
-        mountToBody(() => Discover());
-        await flush();
-
-        const moreBtn = [
-            ...document.body.querySelectorAll<HTMLButtonElement>(
-                ".disc-more button",
-            ),
-        ].find((b) => b.textContent === t.discover.loadMore)!;
-        expect(moreBtn).toBeTruthy();
-        moreBtn.click();
-        await flush();
-
-        expect(document.body.querySelectorAll(".disc-more button").length).toBe(
-            0,
-        );
-    });
-});
-
 describe("P1: taskStore 防复活 / 短退避 / 静音 toast", () => {
     it("删除完成前发起的在途 refresh() 不会复活已删任务", async () => {
         let resolveStale!: (v: ReturnType<typeof snap>[]) => void;
@@ -273,61 +228,7 @@ describe("P1: taskStore 防复活 / 短退避 / 静音 toast", () => {
     });
 });
 
-describe("P1: SuggestList / home/health / api/rest", () => {
-    it("SuggestList 点击翻译按钮会先关闭下拉再跳转（含编码斜杠）", () => {
-        const sg = createHomeSuggest({
-            alive: () => true,
-            fillId: vi.fn(),
-        });
-        const nav = vi.spyOn(router, "navigate");
-        const closeSpy = vi.spyOn(sg, "close");
-        // 手动触发一次 search 写入建议
-        mocks.discoverSearch.mockResolvedValueOnce([
-            { paperId: "math/0601234", title: "Algebra" },
-        ]);
-        sg.feed("algebra");
-        return vi.advanceTimersByTimeAsync(350).then(() => {
-            mountToBody(() => SuggestList({ sg }));
-            const goBtn =
-                document.body.querySelector<HTMLButtonElement>(
-                    ".ax-suggest-go",
-                )!;
-            goBtn.click();
-            expect(closeSpy).toHaveBeenCalledTimes(1);
-            expect(nav).toHaveBeenCalledWith("#/arxiv/math%2F0601234");
-            nav.mockRestore();
-        });
-    });
-
-    it("home/health 快速卸载重挂载后仍会在失败落定时启动自动复测定时器", async () => {
-        let rejectFirst!: () => void;
-        mocks.health
-            .mockImplementationOnce(
-                () =>
-                    new Promise(
-                        (_r, rej) =>
-                            (rejectFirst = () => rej(new Error("down"))),
-                    ),
-            )
-            .mockResolvedValueOnce(localHealth);
-
-        const h1 = createHomeHealth();
-        h1.ensure();
-        h1.dispose();
-
-        const h2 = createHomeHealth();
-        h2.ensure();
-        rejectFirst();
-        await flush();
-
-        // 等待 30s 自动复测触发第二次请求
-        await vi.advanceTimersByTimeAsync(30_000);
-        await flush();
-        expect(mocks.health).toHaveBeenCalledTimes(2);
-        expect(h2.health()?.ok).toBe(true);
-        h2.dispose();
-    });
-
+describe("P1: api/rest", () => {
     it("api/rest 对 taskId 执行 encodeURIComponent", async () => {
         const fetchMock = vi.fn().mockResolvedValue(
             new Response(JSON.stringify({}), {

@@ -1,7 +1,8 @@
 """库外论文的来源：arXiv 检索与元数据、alphaXiv 榜单与导读。
 
-发往外部的只有通用检索词和论文编号，不发送论文库内容、分组名或用户的问题原文。
-结果存进本机缓存；上游失败时用旧缓存或空结果，不抛异常。
+发往外部的只有通用检索词、论文编号，和公开论文的参考文献题目（见 ``claims``），不发送
+论文库内容、分组名、用户的问题原文，也不说出用户自己上传的文件引用了谁（见
+``candidates.private``）。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛异常。
 
 ``Sources`` 由接口层按数据目录装配并 ``install``，``search_arxiv`` 与 ``lookup``
 是给其他功能用的入口。未装配时只在内存里缓存。
@@ -10,19 +11,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+import time
 from datetime import date
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
-from texlate.arxiv.fetch import Fetcher
+from texlate.arxiv.fetch import Fetcher, req_base_ver
 from texlate.arxiv.meta import fetch_metadata_batch, search_metadata
 from texlate.arxiv.ratelimit import RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
-from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
+from texlate.server.explore.alphaxiv import AlphaXiv, id_of, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
 from texlate.server.explore.corpus import published_of
+from texlate.server.schemas.discover import Chart
 from texlate.server.schemas.explore import Month, PaperCard
 from texlate.server.schemas.translate import ArxivPaper
 
@@ -31,13 +35,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.arxiv.meta import PaperMeta
-    from texlate.server.explore.alphaxiv import Interval, Sort
+    from texlate.server.schemas.discover import FeedInterval, FeedSort, Trouble
 
 #: 当天 arXiv 请求到这个数就不再为探索发出，余下的留给翻译取源（每日上限 180，
 #: 每篇翻译约用三次）
 _ARXIV_SHARE = 120
 #: 检索与榜单半天内复用：每天首次打开必定重查，同一天反复编排不重复请求
 _FRESH = 6 * HOUR
+#: 用户正在翻看的榜单，隔这么久就重新取
+_LIVE = 600.0
 _NEIGHBOURS = 7 * DAY
 #: 还没有的导读和参考文献，隔这么久再问一次
 _ABSENT = 2 * DAY
@@ -80,16 +86,30 @@ class Sources:
         self._fetcher = fetcher
         self._lock = asyncio.Lock()
 
+    @property
+    def online(self) -> bool:
+        """连得上网；离线，或刚刚连不上时为假。"""
+        return not env_flag(ENV_OFFLINE, default=False) and self.alphaxiv.connected
+
+    @property
+    def trouble(self) -> Trouble:
+        """最近一次没有从 alphaXiv 取到是为什么。"""
+        offline = env_flag(ENV_OFFLINE, default=False)
+        return "unreachable" if offline else self.alphaxiv.trouble
+
     # ---- arXiv ----
 
-    async def search(self, phrases: Sequence[str], *, limit: int) -> list[PaperCard]:
-        """题目或摘要含任一短语的论文，最新的在前。"""
-        clauses = [c for p in phrases[:_MAX_PHRASES] if (c := _clause(p))]
-        if not clauses:
+    async def search(
+        self, phrases: Sequence[str], *, limit: int, since: float = 0
+    ) -> list[PaperCard]:
+        """题目或摘要含任一短语的论文，最新的在前。
+
+        ``since`` 是最近一次公布新论文的时刻，在它以后查到的一直可用；不给时按时效。
+        """
+        if not (query := _any_of(phrases)):
             return []
-        query = f"({' OR '.join(clauses)}) AND {FIELDS}"
         key = f"{limit} {query}"
-        ids = self.cache.get("search", key, _FRESH)
+        ids = self.cache.get("search", key, _age(since))
         if ids is None:
             found = await self._arxiv(
                 lambda f: search_metadata(query, fetcher=f, limit=limit)
@@ -102,48 +122,79 @@ class Sources:
                 self.cache.put("search", key, ids)
         return [card for aid in ids if (card := self.known(aid)) is not None]
 
+    def searched(self, phrases: Sequence[str], *, limit: int, since: float) -> bool:
+        """``since`` 以后已经查过这组短语，再 ``search`` 一次不会联网。"""
+        query = _any_of(phrases)
+        key = f"{limit} {query}"
+        return not query or self.cache.get("search", key, _age(since)) is not None
+
     async def lookup(self, keys: Iterable[str]) -> dict[str, PaperCard]:
         """按 ``arxiv:<编号>`` 批量取名片，查不到的键不出现在结果里。"""
         wanted = {
             key: aid for key in keys if (aid := known_id(key.removeprefix("arxiv:")))
         }
-        missing = [
-            aid
-            for aid in dict.fromkeys(wanted.values())
-            if (card := self.known(aid)) is None or not (card.abstract and card.authors)
-        ]
+        missing = [aid for aid in dict.fromkeys(wanted.values()) if self.lacks(aid)]
         if missing:
-            found = await self._arxiv(
-                lambda f: fetch_metadata_batch(missing, fetcher=f)
-            )
-            self._remember(map(_card, (found or {}).values()))
-            left = [aid for aid in missing if aid not in (found or {})]
-            if len(left) <= _FALLBACK:
-                await asyncio.gather(*(self.describe(aid) for aid in left))
+            await self._ask(missing)
         return {
             key: card
             for key, aid in wanted.items()
             if (card := self.known(aid)) is not None
         }
 
-    async def about(
-        self, arxiv_id: str, version: int | None = None
-    ) -> ArxivPaper | None:
-        """某一版的首页信息；arXiv 没有回应时用旧记录或名片里已有的部分。"""
-        name = f"{arxiv_id}v{version}" if version else arxiv_id
-        saved = self.cache.get("record", name, DAY)
-        if saved is None:
-            found = await self._arxiv(lambda f: fetch_metadata_batch([name], fetcher=f))
-            if paper := (found or {}).get(arxiv_id):
-                self._remember([_card(paper)])
-                saved = _record(paper).model_dump()
-                self.cache.put("record", name, saved)
-            else:
-                saved = self.cache.get("record", name)
-        if saved is not None:
+    async def _ask(self, names: Sequence[str]) -> dict[str, PaperMeta]:
+        """合成一次请求问 arXiv，把名片记下来；它没有回答的不多时，改问 alphaXiv。"""
+        found = await self._arxiv(lambda f: fetch_metadata_batch(names, fetcher=f))
+        found = found or {}
+        self._remember(map(_card, found.values()))
+        left = {known_id(name) for name in names} - found.keys()
+        # 一篇也没答上来的多半是请求没成功，不算查过；写明版本的也不算，可能只是没有那一版。
+        for aid in left.intersection(names) if found else ():
+            self.cache.put("unlisted", aid, "")
+        if len(left) <= _FALLBACK:
+            await asyncio.gather(*(self.describe(aid) for aid in left))
+        return found
+
+    async def fill(self, arxiv_id: str) -> None:
+        """把一篇的资料取全：题目、作者、摘要、中文介绍与参考文献。
+
+        先问 alphaXiv，它一次就能答全；还缺摘要或作者时才用 arXiv 有限的次数。
+        """
+
+        async def introduce() -> None:
+            await self.describe(arxiv_id)
+            await self.lookup([f"arxiv:{arxiv_id}"])
+
+        await asyncio.gather(introduce(), self.references(arxiv_id))
+
+    async def about(self, names: Iterable[str]) -> dict[str, ArxivPaper]:
+        """论文的首页信息，键是问的写法，可以写明版本；不是编号或查不到的不出现。
+
+        没有记录的合成一次请求去问；arXiv 没有回应时用旧记录，或名片里已有的部分。
+        """
+        asked = {name: pin for name in names if (pin := _pinned(name))}
+        missing = [
+            pin
+            for pin in dict.fromkeys(asked.values())
+            if self.cache.get("record", pin, DAY) is None
+        ]
+        found = await self._ask(missing) if missing else {}
+        for pin in missing:
+            base, version = req_base_ver(pin)
+            answer = found.get(base)
+            if answer and version in {None, answer.resolved_version}:
+                self.cache.put("record", pin, _record(answer).model_dump())
+        return {
+            name: paper
+            for name, pin in asked.items()
+            if (paper := self._recorded(pin)) is not None
+        }
+
+    def _recorded(self, pin: str) -> ArxivPaper | None:
+        if (saved := self.cache.get("record", pin)) is not None:
             return ArxivPaper.model_validate(saved)
-        card = self.known(arxiv_id) or await self.describe(arxiv_id)
-        if card is None:
+        base, version = req_base_ver(pin)
+        if (card := self.known(base)) is None:
             return None
         return ArxivPaper(**card.model_dump(include=_SHARED), version=version)
 
@@ -165,11 +216,10 @@ class Sources:
 
         过去的月份不会再变，长期缓存；请求中断时返回已经拿到的部分。
         """
-        clauses = [c for p in phrases[:_MAX_PHRASES] if (c := _clause(p))]
         out: list[Month] = []
         current = f"{date.today():%Y-%m}"  # noqa: DTZ011 -- 与用户所见日期一致
-        for month in months if clauses else ():
-            query = f"({' OR '.join(clauses)}) AND {FIELDS} AND {_within(month)}"
+        for month in months if (base := _any_of(phrases)) else ():
+            query = f"{base} AND {_within(month)}"
             count = self.cache.get("month", query, DAY if month >= current else None)
             if count is None:
                 found = await self._arxiv(
@@ -202,8 +252,38 @@ class Sources:
 
     # ---- alphaXiv ----
 
+    async def chart(
+        self,
+        sort: FeedSort,
+        interval: FeedInterval,
+        page: int = 1,
+        topics: Iterable[str] = (),
+    ) -> Chart | None:
+        """用户正在翻看的一页榜单，页码从 1 开始，方向的先后不影响结果。
+
+        取不到新的时给上一次的那份，``at`` 是它的时刻，``trouble`` 是原因；从没取到过时
+        为 ``None``。只在 alphaXiv 发布的文章也在榜上，其余几种来源只给 arXiv 论文。
+        """
+        chosen = sorted({name for topic in topics if (name := topic.strip())})
+        key = json.dumps([sort, interval, page, *chosen])
+        saved: dict[str, Any] | None = self.cache.get("chart", key, _LIVE)
+        if saved is None and not env_flag(ENV_OFFLINE, default=False):
+            self.alphaxiv.resume()
+            wanted = {"topics": chosen} if chosen else {}
+            found = await self.alphaxiv.feed(sort, interval, page - 1, **wanted)
+            if found is not None:
+                self._remember(found)
+                saved = {"at": time.time(), "ids": [id_of(card) for card in found]}
+                self.cache.put("chart", key, saved)
+        trouble = None if saved else self.trouble
+        saved = saved or self.cache.get("chart", key)
+        if saved is None:
+            return None
+        papers = [card for aid in saved["ids"] if (card := self.known(aid)) is not None]
+        return Chart(page=page, papers=papers, at=saved["at"], trouble=trouble)
+
     async def trending(
-        self, sort: Sort, interval: Interval, page: int = 0
+        self, sort: FeedSort, interval: FeedInterval, page: int = 0
     ) -> list[PaperCard]:
         """一页榜单，带浏览、点赞与机构。"""
         return await self._listed(
@@ -230,8 +310,9 @@ class Sources:
         if ids is None and not env_flag(ENV_OFFLINE, default=False):
             found: list[PaperCard] | None = await fetch()
             if found is not None:
-                self._remember(found)
-                ids = [card.arxiv_id for card in found]
+                listed = [card for card in found if card.arxiv_id]
+                self._remember(listed)
+                ids = [card.arxiv_id for card in listed]
                 self.cache.put(kind, key, ids)
         if ids is None:
             ids = self.cache.get(kind, key) or []
@@ -288,9 +369,25 @@ class Sources:
         card.title_zh = self.digest(arxiv_id).get("title", "")
         return card
 
+    def lacks(self, arxiv_id: str) -> bool:
+        """名片还缺摘要或作者，值得去查；近两天查过、arXiv 上没有的不算。"""
+        card = self.known(arxiv_id)
+        if card is not None and card.abstract and card.authors:
+            return False
+        return self.cache.get("unlisted", arxiv_id, _ABSENT) is None
+
     def digest(self, arxiv_id: str) -> dict[str, str]:
         """中文题目 ``title``、摘要 ``abstract`` 与要点 ``summary``，缺的键不出现。"""
         return self.cache.get("digest", arxiv_id) or {}
+
+    def translated(self, card: PaperCard) -> PaperCard:
+        """换上中文的要点与摘要；还没有中文的保留原文。"""
+        told = self.digest(card.arxiv_id)
+        abstract = told.get("abstract", "")
+        summary = told.get("summary") or abstract or card.summary
+        return card.model_copy(
+            update={"summary": summary, "abstract": abstract or card.abstract}
+        )
 
     def annotate(self, arxiv_id: str, **texts: str) -> None:
         """记下助手写的中文题目或要点；站方已有的内容优先。"""
@@ -303,13 +400,13 @@ class Sources:
             fresh = card.model_dump(
                 mode="json", exclude=_VOLATILE, exclude_defaults=True
             )
-            saved = self.cache.get("card", card.arxiv_id) or {}
+            saved = self.cache.get("card", id_of(card)) or {}
             dates = [d for c in (saved, fresh) if (d := c.get("published"))]
             # 站方的日期可能只到月份，保留更精确的那个。
             fresh["published"] = max(dates, key=len, default="")
             merged = saved | {k: v for k, v in fresh.items() if v}
             if merged != saved:
-                self.cache.put("card", card.arxiv_id, merged)
+                self.cache.put("card", id_of(card), merged)
 
     async def close(self) -> None:
         """关闭连接与缓存文件。"""
@@ -327,6 +424,15 @@ def _card(paper: PaperMeta) -> PaperCard:
         abstract=paper.abstract,
         image=thumbnail(paper.arxiv_id),
     )
+
+
+def _pinned(name: str) -> str:
+    """规范编号，写明了版本的带上 ``vN``；不是编号时返回空串。"""
+    try:
+        base, version = req_base_ver(name)
+    except ValueError:
+        return ""
+    return f"{base}v{version}" if version else base
 
 
 def _record(paper: PaperMeta) -> ArxivPaper:
@@ -356,6 +462,17 @@ def _clause(phrase: str) -> str:
     if words.count(" ") <= 2:  # noqa: PLR2004 -- 三个词以内
         return f'abs:"{words}" OR ti:"{words}"'
     return "(" + " AND ".join(f"abs:{word}" for word in words.split()) + ")"
+
+
+def _any_of(phrases: Sequence[str]) -> str:
+    """命中任一短语、又属于计算机与 AI 相关分类的检索式；没有可查的短语时为空。"""
+    clauses = [clause for p in phrases[:_MAX_PHRASES] if (clause := _clause(p))]
+    return f"({' OR '.join(clauses)}) AND {FIELDS}" if clauses else ""
+
+
+def _age(since: float) -> float:
+    """检索结果最多可以有多旧，以秒计。"""
+    return time.time() - since if since else _FRESH
 
 
 def _within(month: str) -> str:

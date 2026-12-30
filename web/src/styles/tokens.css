@@ -17,16 +17,6 @@
     --text-large: 34px/42px;
     --text-display: 44px/54px;
 
-    /* ---------- 强调色 ----------
-       素白色板用系统蓝；其余色板用自己的交互色，见文件末尾。
-       accent 用于填充与图形，accent-text 用于文字，accent-ink 是填充上的字色。 */
-    --accent: #007aff;
-    --accent-text: #0067d9;
-    --accent-ink: #fff;
-    --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
-    /* 键盘焦点环，全站只有这一种 */
-    --ring: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
-
     /* 编辑类标题：素白色板用系统黑体，纸面系色板用衬线（collections 里覆盖） */
     --font-title: var(--font-ui);
     /* 论文原题与引文。ui-serif 在苹果系统上是 New York */
@@ -71,32 +61,6 @@
     --control: 28px;
     --control-lg: 36px;
 
-    /* ---------- 填充：叠在任何底色上都成立的中性灰 ---------- */
-    --fill-1: rgb(120 120 128 / 0.2);
-    --fill-2: rgb(120 120 128 / 0.14);
-    --fill-3: rgb(118 118 128 / 0.1);
-    --fill-4: rgb(116 116 128 / 0.06);
-    --hairline: color-mix(in srgb, var(--ink) 11%, transparent);
-
-    /* ---------- 投影：1 用于内容卡片，2 用于浮层与菜单，3 只给模态面板。
-       边缘靠 0.5px 细线交代，不靠加深阴影。 ---------- */
-    --lift-1: 0 0 0 0.5px rgb(0 0 0 / 0.05), 0 3px 9px rgb(0 0 0 / 0.08);
-    --lift-2: 0 0 0 0.5px rgb(0 0 0 / 0.07), 0 3px 20px rgb(0 0 0 / 0.12);
-    --lift-3: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 24px 70px rgb(0 0 0 / 0.26);
-    /* 纸张：封面与页图专用，贴着桌面的近影加一层柔影 */
-    --lift-paper:
-        0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08),
-        0 8px 18px -4px rgb(0 0 0 / 0.2);
-
-    /* ---------- 材质：只给浮在内容之上的导航与面板 ---------- */
-    --glass: color-mix(in srgb, var(--panel) 68%, transparent);
-    --glass-thick: color-mix(in srgb, var(--panel) 84%, transparent);
-    --glass-filter: blur(24px) saturate(1.8);
-    --glass-edge:
-        inset 0 0 0 0.5px rgb(255 255 255 / 0.6),
-        inset 0 1px 0 rgb(255 255 255 / 0.55), 0 0 0 0.5px rgb(0 0 0 / 0.09);
-    --scrim: rgb(0 0 0 / 0.22);
-
     /* ---------- 动效 ----------
        由 motion/spring.ts 在启动时写入「时长 缓动」，用法：
        transition: transform var(--spring-snappy)。此处是脚本运行前的近似值。 */
@@ -115,17 +79,70 @@
         rgb(0 0 0 / 0.4) 86%,
         transparent
     );
+}
+
+/* ---------- 随深浅变的几组 ----------
+   界面里的一块也可以自带深浅：给出自己的 --ink 和 --panel，与界面一深一浅时再写上
+   data-theme。例如阅读器里压在深色纸面上的工具栏（.on-paper）。 */
+
+:root,
+[data-theme],
+.on-paper {
+    --hairline: color-mix(in srgb, var(--ink) 11%, transparent);
+    /* 键盘焦点环，全站只有这一种 */
+    --ring: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+
+    /* 材质：只给浮在内容之上的导航与面板 */
+    --glass: color-mix(in srgb, var(--panel) 68%, transparent);
+    --glass-thick: color-mix(in srgb, var(--panel) 84%, transparent);
+    --glass-filter: blur(24px) saturate(1.8);
+}
+
+:root,
+[data-theme="light"] {
+    /* ---------- 强调色 ----------
+       素白色板用系统蓝；其余色板用自己的交互色，见文件末尾。
+       accent 用于填充与图形，accent-text 用于文字，accent-ink 是填充上的字色。 */
+    --accent: #007aff;
+    --accent-text: #0067d9;
+    --accent-ink: #fff;
+    --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+
+    /* ---------- 填充：叠在任何底色上都成立的中性灰 ---------- */
+    --fill-1: rgb(120 120 128 / 0.2);
+    --fill-2: rgb(120 120 128 / 0.14);
+    --fill-3: rgb(118 118 128 / 0.1);
+    --fill-4: rgb(116 116 128 / 0.06);
+
+    /* ---------- 投影：1 用于内容卡片，2 用于浮层与菜单，3 只给模态面板。
+       边缘靠 0.5px 细线交代，不靠加深阴影。 ---------- */
+    --lift-1: 0 0 0 0.5px rgb(0 0 0 / 0.05), 0 3px 9px rgb(0 0 0 / 0.08);
+    --lift-2: 0 0 0 0.5px rgb(0 0 0 / 0.07), 0 3px 20px rgb(0 0 0 / 0.12);
+    --lift-3: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 24px 70px rgb(0 0 0 / 0.26);
+    /* 纸张：封面与页图专用，贴着桌面的近影加一层柔影 */
+    --lift-paper:
+        0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08),
+        0 8px 18px -4px rgb(0 0 0 / 0.2);
+
+    --glass-edge:
+        inset 0 0 0 0.5px rgb(255 255 255 / 0.6),
+        inset 0 1px 0 rgb(255 255 255 / 0.55), 0 0 0 0.5px rgb(0 0 0 / 0.09);
+    --scrim: rgb(0 0 0 / 0.22);
 
     /* 主题色配方：色相由元素的 --hue 给出，亮度与彩度统一，八种色相一样醒目 */
-    --hue-mark: 0.6 0.16;
+    --hue-mark: 0.59 0.16;
     --hue-ink: 0.44 0.13;
     --hue-wash: 0.965 0.022;
     --hue-deep: 0.36 0.1;
+
+    /* 长文的正文多粗 */
+    --body-weight: var(--type-weight, 400);
 }
 
-:root[data-theme="dark"] {
+[data-theme="dark"] {
     --accent: #0a84ff;
     --accent-text: #4ea3ff;
+    --accent-ink: #fff;
     --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
 
     --fill-1: rgb(120 120 128 / 0.36);
@@ -154,6 +171,9 @@
     --hue-ink: 0.84 0.09;
     --hue-wash: 0.27 0.035;
     --hue-deep: 0.3 0.07;
+
+    /* 深底上的浅色字显得粗，换细一点的 */
+    --body-weight: var(--type-weight-night, 400);
 }
 
 /* 纸面系色板：标题沿用衬线，强调色取色板自己的交互色 */
@@ -183,7 +203,9 @@
         --accent-text: #6bb3ff;
         --accent-ink: #000;
     }
-    :root {
+    :root,
+    [data-theme],
+    .on-paper {
         --hairline: color-mix(in srgb, var(--ink) 34%, transparent);
         --glass: var(--panel);
         --glass-thick: var(--panel);
@@ -192,7 +214,9 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-    :root {
+    :root,
+    [data-theme],
+    .on-paper {
         --glass: var(--panel);
         --glass-thick: var(--panel);
         --glass-filter: none;

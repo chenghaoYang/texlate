@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
 // 一次翻译说成人话：做到哪一步、还要多久、卡在哪里，以及停止、接着译和换个办法。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type TaskError, type TaskSnapshot } from "../api/client";
+import {
+    api,
+    ApiError,
+    type TaskError,
+    type TaskSnapshot,
+} from "../api/client";
 import ProofSheet from "../library/ProofSheet";
 import {
-    briefOf,
     createRemaining,
     percentOf,
     stepOf,
     troubleOf,
 } from "../library/progress";
-import { canRerun, engineMenu, remedyOf, rerun, stop } from "../library/runs";
+import {
+    canRerun,
+    engineMenu,
+    remedyOf,
+    rerun,
+    stop,
+    worthRerun,
+} from "../library/runs";
 import { resetRouterForTest, route } from "../router";
 import { settingRoute } from "../settings/items";
 import { settingsStore } from "../stores/settings";
@@ -54,17 +65,6 @@ describe("做到哪一步", () => {
         expect(stepOf(translating(12, 80))).toBe("已译12 / 80段");
         expect(at("compiling")).toBe("正在排版PDF");
         expect(at("compiling", { kind: "docx" })).toBe("正在生成文件");
-    });
-
-    it("一个词的进度：开始逐段翻译以后才写百分比，不写 0%", () => {
-        expect(
-            briefOf(snap("t", { status: "queued", queue_position: 2 })),
-        ).toBe("排队中");
-        expect(briefOf(snap("t", { status: "parsing", progress: 12 }))).toBe(
-            "正在解析",
-        );
-        expect(briefOf({ ...translating(12, 80), progress: 34 })).toBe("34%");
-        expect(briefOf(snap("t", { status: "compiling" }))).toBe("正在排版PDF");
     });
 
     it("译到一成、看够十几秒之后才估计还要多久", () => {
@@ -111,11 +111,11 @@ describe("做到哪一步", () => {
 
 describe("没译成的原因与办法", () => {
     it.each([
-        ["no_latex_source", "没有译成", "html"],
+        ["no_latex_source", "翻译失败", "html"],
         ["compile", "没能排成PDF", "engine"],
         ["provider_auth", "需要密钥", "key"],
-        ["arxiv_fetch", "没有译成", "retry"],
-        ["scanned_pdf", "没有译成", "none"],
+        ["arxiv_fetch", "翻译失败", "retry"],
+        ["scanned_pdf", "翻译失败", "none"],
     ])("%s：短的写「%s」，办法是 %s", (code, short, remedy) => {
         const trouble = troubleOf(broken(code))!;
         expect(trouble).toMatchObject({ short, remedy });
@@ -140,12 +140,65 @@ describe("没译成的原因与办法", () => {
         expect(troubleOf(snap("t", { status: "translating" }))).toBeUndefined();
     });
 
-    it("缺密钥时带去设置；多人部署没有设置页，去阅读页临时填写", () => {
-        remedyOf(broken("auth_required"))!.run(document.body);
-        expect(route()).toEqual(settingRoute("services"));
-        vi.spyOn(settingsStore, "serverMode").mockReturnValue(true);
-        remedyOf(broken("auth_required"))!.run(document.body);
-        expect(route()).toEqual({ page: "reader", taskId: "t" });
+    describe("因为缺密钥停下的", () => {
+        const waiting = snap("t", { status: "needs_auth", updated_at: 100 });
+
+        it("还没有能用的模型时带去设置，还不能接着译", () => {
+            vi.spyOn(settingsStore, "hasCredential").mockReturnValue(false);
+            expect(troubleOf(waiting)).toMatchObject({ short: "需要密钥" });
+            expect(canRerun(waiting)).toBe(false);
+            const fix = remedyOf(waiting)!;
+            expect(fix.label).toBe("去设置填写密钥");
+            fix.run(document.body);
+            expect(route()).toEqual(settingRoute("services"));
+        });
+
+        it("配好之后就是接着译，也不再当作出错", () => {
+            vi.spyOn(settingsStore, "hasCredential").mockReturnValue(true);
+            expect(troubleOf(waiting)).toMatchObject({
+                short: "可以接着译",
+                calm: true,
+            });
+            expect(canRerun(waiting)).toBe(true);
+            expect(remedyOf(waiting)?.label).toBe("接着翻译");
+        });
+
+        it("渠道只是歇着时不叫人去填密钥", () => {
+            vi.spyOn(settingsStore, "hasCredential").mockReturnValue(true);
+            vi.spyOn(settingsStore, "resting").mockReturnValue(true);
+            expect(troubleOf(waiting)?.text).toContain("过几分钟再接着翻译");
+            expect(remedyOf(waiting)?.label).toBe("接着翻译");
+        });
+
+        it("多人部署时设置里没有渠道，去阅读页临时填写", () => {
+            vi.spyOn(settingsStore, "serverMode").mockReturnValue(true);
+            expect(troubleOf(waiting)?.text).not.toContain("设置");
+            const fix = remedyOf(waiting)!;
+            expect(fix.label).toBe("填写密钥");
+            fix.run(document.body);
+            expect(route()).toEqual({ page: "reader", taskId: "t" });
+        });
+    });
+
+    it("密钥被渠道拒绝过的，在设置里改过渠道才请人再试", () => {
+        const rejected = broken("provider_auth", { updated_at: 100 });
+        const edited = vi.spyOn(settingsStore, "channelsEditedAt");
+        edited.mockReturnValue(50);
+        expect(remedyOf(rejected)?.label).toBe("去设置填写密钥");
+        edited.mockReturnValue(150);
+        expect(remedyOf(rejected)?.label).toBe("再试一次");
+    });
+
+    it("几篇一起接着译时，不算要换引擎、换原文和根本译不了的", () => {
+        const worth = ["arxiv_fetch", "provider_auth", "something_new"];
+        const not = ["compile", "no_latex_source", "scanned_pdf"];
+        expect(worth.map((code) => worthRerun(broken(code)))).toEqual(
+            worth.map(() => true),
+        );
+        expect(not.map((code) => worthRerun(broken(code)))).toEqual(
+            not.map(() => false),
+        );
+        expect(worthRerun(snap("t", { status: "done" }))).toBe(false);
     });
 });
 
@@ -159,7 +212,7 @@ describe("停止与重来", () => {
             .spyOn(api, "snapshot")
             .mockResolvedValueOnce(snap("t", { status: "translating" }))
             .mockResolvedValue(snap("t", { status: "cancelled" }));
-        await stop(snap("t", { status: "translating", title: "Paper" }));
+        await stop([snap("t", { status: "translating", title: "Paper" })]);
         expect(cancel).toHaveBeenCalledWith("t");
         expect(toast.toasts().at(-1)?.text).toContain("译好的部分还在");
         vi.useFakeTimers();
@@ -171,6 +224,51 @@ describe("停止与重来", () => {
         expect(retry).toHaveBeenCalledOnce();
     });
 
+    const several = ["a", "b", "c"].map((id) =>
+        snap(id, { status: "cancelled" }),
+    );
+
+    it("几篇接着译时按给出的先后排队，有没做成的不耽误后面的", async () => {
+        const retry = vi
+            .spyOn(api, "retry")
+            .mockImplementation((id) =>
+                id === "b"
+                    ? Promise.reject(
+                          new ApiError(409, "已经在另一次翻译里进行"),
+                      )
+                    : Promise.resolve({ task_id: id } as never),
+            );
+        await rerun(several);
+        expect(retry.mock.calls.map(([id]) => id)).toEqual(["a", "b", "c"]);
+        expect(toast.toasts().at(-1)?.text).toBe(
+            "有1篇没能接着翻译：已经在另一次翻译里进行",
+        );
+        expect(api.tasks).toHaveBeenCalledOnce();
+    });
+
+    it("几篇一起停止时，刚好译完的不算没做成；撤销就是都接着译", async () => {
+        const cancel = vi
+            .spyOn(api, "cancel")
+            .mockImplementation((id) =>
+                id === "b"
+                    ? Promise.reject(new ApiError(409, "已经译完"))
+                    : Promise.resolve(undefined),
+            );
+        const retry = vi
+            .spyOn(api, "retry")
+            .mockResolvedValue({ task_id: "t" } as never);
+        vi.spyOn(api, "snapshot").mockImplementation((id) =>
+            Promise.resolve(snap(id, { status: "cancelled" })),
+        );
+        expect(await stop(several)).toBe(true);
+        expect(cancel).toHaveBeenCalledTimes(3);
+        expect(toast.toasts().at(-1)?.text).toBe(
+            "已停止翻译3篇，译好的部分还在",
+        );
+        undo();
+        await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(3));
+    });
+
     it("换引擎时带上所选的那个，自动则交回系统挑选", async () => {
         const retry = vi
             .spyOn(api, "retry")
@@ -179,7 +277,7 @@ describe("停止与重来", () => {
         vi.spyOn(api, "tasks").mockReturnValue(new Promise(() => {}));
         const task = broken("compile", { published_engine: "xelatex" });
         taskStore.upsert(task);
-        await rerun(task);
+        await rerun([task]);
         expect(retry).toHaveBeenLastCalledWith("t", undefined);
         const items = engineMenu(task);
         expect(items.find((item) => item.checked)?.label).toBe("XeLaTeX");

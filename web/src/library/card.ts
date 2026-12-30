@@ -3,7 +3,7 @@
 import type { PaperCard } from "../api/client";
 import { paperLabel } from "../library";
 import { isDocKind } from "../taskFiles";
-import { publishedOf, type Entry } from "./entries";
+import { publishedOf, type Entry, type Item } from "./entries";
 import { hueOf } from "./shelf";
 
 /** 首页图的地址；还没有译稿，或译的是 Word、EPUB 时没有 */
@@ -13,23 +13,23 @@ export function coverOf({ task }: Entry): string {
         : "";
 }
 
-export function cardOf(entry: Entry): PaperCard {
-    const { task, paper } = entry;
+export function cardOf(item: Item): PaperCard {
+    if (!item.task) return item.card;
+    const { task, paper } = item;
     return {
         key: `task:${task.task_id}`,
         task_id: task.task_id,
         arxiv_id: task.arxiv_id ?? "",
         title: paperLabel(task),
         title_zh: paper?.title_zh ?? "",
+        nick: paper?.nick ?? "",
+        short: paper?.short || paperLabel(task),
+        short_zh: paper?.short_zh || paperLabel(task),
         summary: paper?.takeaway || paper?.summary || "",
         abstract: paper?.abstract || paper?.abstract_original || "",
         published: publishedOf(task),
-        image: coverOf(entry),
-        art: {
-            motif: "field",
-            hue: hueOf(paper?.group_id) ?? 255,
-            seed: Number.parseInt(task.task_id.slice(-6), 16) || 0,
-        },
+        image: coverOf(item),
+        art: { ...task.art, hue: hueOf(paper?.group_id) ?? task.art.hue },
         topics: paper?.keywords ?? [],
         authors: [],
         reasons: [],

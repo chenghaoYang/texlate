@@ -1,14 +1,7 @@
 // SidebarGroups —— 侧栏里的论文分组，在任何页面都在：点开一组、把论文拖进去、
 // 拖动排序、双击改名，右键换色与删除。行的样子与侧栏其他行同一套。
 
-import {
-    createMemo,
-    createSignal,
-    For,
-    onCleanup,
-    onMount,
-    Show,
-} from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import Icon, { type IconName } from "../components/Icon";
 import Link from "../components/Link";
 import { carriesPapers, droppedPapers } from "../explore/papers";
@@ -16,23 +9,18 @@ import { navigate, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { provideCommands } from "../ui/commands";
-import { composing } from "../ui/keys";
+import { composing, typing } from "../ui/keys";
 import { contextMenu, type MenuEntry } from "../ui/menu";
-import { REVIEW, UNFILED } from "./desk";
-import { entriesOf } from "./entries";
-import GroupEditor from "./GroupEditor";
 import {
     arrangeGroups,
     deleteGroup,
     draftGroup,
-    HUES,
-    keepShelfFresh,
     moveTo,
-    paperOf,
     recolorGroup,
     renameGroup,
-    shelf,
-} from "./shelf";
+} from "./filing";
+import GroupEditor from "./GroupEditor";
+import { counts, HUES, keepShelfFresh, REVIEW, shelf, UNFILED } from "./shelf";
 import { s } from "./strings";
 import "../styles/library-groups.css";
 
@@ -82,20 +70,12 @@ export default function SidebarGroups() {
                 icon: "folderPlus",
                 menu: "new",
                 aliases: ["group", "folder", "分类"],
+                disabled: !shelf.loaded,
                 run: () => draftGroup(),
             },
         ],
     }));
 
-    const counts = createMemo(() => {
-        const at = new Map<string, number>();
-        const add = (key: string) => at.set(key, (at.get(key) ?? 0) + 1);
-        for (const { paper } of entriesOf(taskStore.state.tasks, paperOf)) {
-            add(paper?.group_id ?? UNFILED);
-            if (paper?.suggestion) add(REVIEW);
-        }
-        return at;
-    });
     const here = () => {
         const now = route();
         return now.page === "tasks" ? now.group : undefined;
@@ -202,10 +182,10 @@ export default function SidebarGroups() {
         next.splice(at + by, 0, id);
         void arrangeGroups(next);
     };
-    const remove = async (id: string) => {
-        const showing = here() === id;
-        if ((await deleteGroup(id)) && showing)
-            navigate({ page: "tasks" }, { replace: true });
+    const remove = (id: string) => {
+        // 正看着的一组删掉了，就回到整个论文库
+        if (here() === id) navigate({ page: "tasks" }, { replace: true });
+        void deleteGroup(id);
     };
     const menu = (id: string): MenuEntry[] => {
         const group = shelf.groups.find((item) => item.id === id)!;
@@ -241,15 +221,17 @@ export default function SidebarGroups() {
                 icon: "trash",
                 keys: "⌫",
                 danger: true,
-                run: () => void remove(id),
+                run: () => remove(id),
             },
         ];
     };
     const onRowKey = (id: string) => (e: KeyboardEvent) => {
+        // 改名时的按键是在打字，不是对这一行的操作
+        if (composing(e) || typing(e.target)) return;
         if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))
             nudge(id, e.key === "ArrowUp" ? -1 : 1);
         else if (e.key === "F2") setRenaming(id);
-        else if (e.key === "Backspace") void remove(id);
+        else if (e.key === "Backspace") remove(id);
         else return;
         e.preventDefault();
         e.stopPropagation();
@@ -258,14 +240,6 @@ export default function SidebarGroups() {
     // -------------------------------------------------------- 画出来
 
     const Name = (props: { id: string; name: string }) => {
-        const done = (
-            e: { currentTarget: HTMLInputElement },
-            keep: boolean,
-        ) => {
-            if (renaming() !== props.id) return;
-            setRenaming(undefined);
-            if (keep) void renameGroup(props.id, e.currentTarget.value);
-        };
         return (
             <Show
                 when={renaming() === props.id}
@@ -289,10 +263,18 @@ export default function SidebarGroups() {
                     onKeyDown={(e) => {
                         if (composing(e)) return;
                         e.stopPropagation();
-                        if (e.key === "Enter") done(e, true);
-                        else if (e.key === "Escape") done(e, false);
+                        if (e.key !== "Enter" && e.key !== "Escape") return;
+                        e.preventDefault();
+                        if (e.key === "Escape")
+                            e.currentTarget.value = props.name;
+                        // 光标回到这一行，输入框随之失去焦点，名字在那时保存
+                        e.currentTarget.closest("a")?.focus();
                     }}
-                    onBlur={(e) => done(e, true)}
+                    onBlur={(e) => {
+                        if (renaming() !== props.id) return;
+                        setRenaming(undefined);
+                        void renameGroup(props.id, e.currentTarget.value);
+                    }}
                 />
             </Show>
         );
@@ -355,6 +337,7 @@ export default function SidebarGroups() {
                     ref={(el) => (plus = el)}
                     aria-label={s.newGroup}
                     title={s.newGroup}
+                    disabled={!shelf.loaded}
                     data-over={over() === "new" ? "" : undefined}
                     onClick={() => draftGroup([], plus)}
                     onDragOver={(e) => {
@@ -443,8 +426,8 @@ export default function SidebarGroups() {
                     <Plain at={UNFILED} label={s.unfiled} icon="archive" />
                 </Show>
                 <Plain at={REVIEW} label={s.review} icon="sparkle" />
-                <Show when={shelf.failure}>
-                    <p class="side-note">{s.loadFailed}</p>
+                <Show when={shelf.failed && !shelf.loaded}>
+                    <p class="side-note">{s.retrying}</p>
                 </Show>
             </Show>
             <GroupEditor home={() => plus} />

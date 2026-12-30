@@ -24,6 +24,7 @@ import re
 import string
 import sys
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -318,11 +319,27 @@ def load_yaml(path: Path) -> dict[str, str]:
 
 def save_yaml(path: Path, terms: Mapping[str, str]) -> None:
     """写成 `en: zh` 平表。译法与原文相同表示保留原文，记作空值；空表删掉文件。"""
+    _spare_handwritten(path)
     if not terms:
         path.unlink(missing_ok=True)
         return
+    atomic_write(path, _flat(terms))
+
+
+def _flat(terms: Mapping[str, str]) -> str:
     table = {en: None if zh == en else zh for en, zh in terms.items()}
-    atomic_write(path, yaml.safe_dump(table, allow_unicode=True, sort_keys=False))
+    return yaml.safe_dump(table, allow_unicode=True, sort_keys=False)
+
+
+def _spare_handwritten(path: Path) -> None:
+    """平表留不住手写的注释和 `note` 等字段：盖掉之前原样存成 `.bak`，已有的备份不动。"""
+    if not path.is_file():
+        return
+    raw = path.read_bytes()
+    if raw == _flat(load_yaml(path)).encode():
+        return
+    spares = (path.with_name(f"{path.name}.bak{n or ''}") for n in count())
+    atomic_write(next(spare for spare in spares if not spare.exists()), raw)
 
 
 def load_index(path: Path) -> dict[str, list[str]]:

@@ -7,22 +7,20 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title, spaced, width
-from texlate.server.paper_insight import plain
-from texlate.server.schemas.blocks import ProseBlock
+from texlate.server.explore.excerpt import short_title, tight, width
+from texlate.server.explore.notes import Note, notes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from texlate.server.explore.corpus import LibraryPaper
-    from texlate.server.schemas.blocks import Cite
 
 _INFERRED: Final = "推断"
 _ADMITTED: Final = "作者承认"
-_LEAD = re.compile(rf"^({_INFERRED}|{_ADMITTED})\s*[：:]?\s*")
+_LEAD = re.compile(rf"^\**({_INFERRED}|{_ADMITTED})\**\s*[：:]?\s*")
 #: 问句的宽度，以汉字计
 _LONGEST: Final = 42
 #: 方法名不超过这么宽，放在问句开头才不挤
@@ -88,9 +86,6 @@ _IF_ANY = re.compile(r"^(.+?)若(?:确)?有(.+?)，?$")
 _OUTCOME = re.compile(
     r"^(?P<only>若|如果|只有)(?P<seen>.+?)，(?:则|就|才|说明|就说明)?(?P<means>.+)$"
 )
-_MARK = re.compile(r"\s?\[(\d{1,2})\]")
-#: 去掉角标后留在中文标点后面的空格
-_GAP = re.compile(r"(?<=[，。；：、！？])\s+")
 _FACT = re.compile(r"\d+(?:\.\d+)?|[A-Za-z][A-Za-z0-9-]{2,}")
 _SAME: Final = 2
 
@@ -99,9 +94,13 @@ _SAME: Final = 2
 class Remark:
     """精读对结论提出的一条保留意见；``inferred`` 为假的是作者自己承认的。"""
 
-    text: str
+    note: Note
     inferred: bool
-    cites: list[Cite] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        """这一条的文字，不带角标。"""
+        return self.note.plain
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,12 +110,11 @@ class Puzzle:
     #: 问句，单独读得懂
     question: str
     #: 为什么有这个疑问，精读的原话
-    doubt: str
+    doubt: Note
     #: 怎样分辨
     test: str = ""
     #: 看到什么结果，说明什么
     outcomes: tuple[tuple[str, str], ...] = ()
-    cites: list[Cite] = field(default_factory=list)
 
 
 def puzzles(paper: LibraryPaper) -> list[Puzzle]:
@@ -127,7 +125,7 @@ def puzzles(paper: LibraryPaper) -> list[Puzzle]:
     inferred = [remark for remark in remarks(paper) if remark.inferred]
     asked = paper.reading.followups if paper.reading else []
     found = [
-        Puzzle(question, remark.text, cites=remark.cites)
+        Puzzle(question, remark.note)
         for question in asked
         if (remark := _about(question, inferred))
     ]
@@ -135,7 +133,7 @@ def puzzles(paper: LibraryPaper) -> list[Puzzle]:
         claim, _, rest = remark.text.partition("。")
         if question := _asked(claim, paper):
             test, outcomes = _plan(rest)
-            found.append(Puzzle(question, f"{claim}。", test, outcomes, remark.cites))
+            found.append(Puzzle(question, Note(f"{claim}。"), test, outcomes))
     return found
 
 
@@ -144,24 +142,20 @@ def remarks(paper: LibraryPaper) -> Iterator[Remark]:
 
     推断与作者承认的分开标在每条开头，或写成小标题。早期的精读只标出推断，其余都算局限。
     """
-    sections = paper.reading.sections if paper.reading else []
-    for block in (b for s in sections if s.name == "trust" for b in s.blocks):
-        if not isinstance(block, ProseBlock):
-            continue
-        heading = ""
-        for line in block.text.splitlines():
-            text = _GAP.sub("", plain(line.lstrip("#- ")))
-            if line.startswith("#"):
-                heading = text
-            if line.startswith("#") or not text:
-                continue
-            lead = _LEAD.match(text)
-            marks = (int(found) for found in _MARK.findall(line))
-            yield Remark(
-                text=text[lead.end() :] if lead else text,
-                inferred=(lead[1] if lead else heading) == _INFERRED,
-                cites=[block.cites[n - 1] for n in marks if n <= len(block.cites)],
-            )
+    for note in notes(paper, "trust"):
+        lead = _LEAD.match(note.text)
+        text = note.text[lead.end() :] if lead else note.text
+        whose = lead[1] if lead else note.heading
+        yield Remark(replace(note, text=text), inferred=whose == _INFERRED)
+
+
+def doubts_of(paper: LibraryPaper) -> list[Note]:
+    """读结论时该留意的，对结论影响大的在前。
+
+    早期精读的推断是「值得迁移的是什么」一类的猜想，不是保留意见，不算在内。
+    """
+    early = paper.reading is not None and paper.reading.legacy
+    return [r.note for r in remarks(paper) if not (early and r.inferred)]
 
 
 def _about(question: str, inferred: Sequence[Remark]) -> Remark | None:
@@ -191,8 +185,8 @@ def _asked(claim: str, paper: LibraryPaper) -> str:
 
 
 def _fit(question: str) -> str:
-    """补上中英文之间的空格；太长的不要。"""
-    question = spaced(question)
+    """去掉中文旁边手打的空格；太长的不要。"""
+    question = tight(question)
     return question if width(question) <= _LONGEST else ""
 
 
@@ -204,10 +198,8 @@ def _subject(what: str, paper: LibraryPaper) -> str:
     generic = _GENERIC.match(what)
     if generic is None:
         return what
-    name = short_title(paper.card, "zh", _NAME)
-    if name.endswith("…"):
-        return generic[1]
-    return f"{name}的{generic[1]}"
+    name = short_title(paper.card, "zh")
+    return f"{name}的{generic[1]}" if width(name) <= _NAME else generic[1]
 
 
 def _plan(rest: str) -> tuple[str, tuple[tuple[str, str], ...]]:
@@ -230,4 +222,4 @@ def _plan(rest: str) -> tuple[str, tuple[tuple[str, str], ...]]:
     return "".join(test), tuple(outcomes)
 
 
-__all__ = ["Puzzle", "Remark", "puzzles", "remarks"]
+__all__ = ["Puzzle", "Remark", "doubts_of", "puzzles", "remarks"]

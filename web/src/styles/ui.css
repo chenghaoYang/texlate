@@ -49,15 +49,32 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
+/* 一个分句是一格：放得下就整句一行，放不下才在句内均匀换行。WebKit 量出的宽度常比排出来的
+   窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，末尾就会多折一行。文字的外边距把格子撑宽
+   半个字，百分比宽度再让文字占满整格，多出来的由分句的负边距收回。
+   不能用浮动来撑：行里有浮动，WebKit 就不做 text-wrap: balance */
 .ui-clause {
-    display: inline-block;
+    display: inline-grid;
+    grid-template-columns: minmax(0, max-content);
+    max-width: 100%;
+    margin-inline-end: -0.5em;
 }
-.ui-whole {
-    white-space: nowrap;
+.ui-clause > span {
+    width: 100%;
+    min-width: 0;
+    margin-inline-end: 0.5em;
 }
-/* 收成一块而不是随行排：WebKit 量宽度时算了词尾与空格的字距，排版时没算，差半个像素就会多折一行 */
+/* 全角前括号的左半边是空的，落在行首就像缩进了半个字。先往左收半个字，再用一个半字宽的
+   空格补回来：行首的空格会自己消失，行中的看上去和原来一样 */
+.ui-open {
+    margin-inline-start: -0.5em;
+}
+.ui-open::before {
+    content: " ";
+    word-spacing: 0.26em;
+}
+.ui-open,
 .ui-last {
-    display: inline-block;
     white-space: nowrap;
 }
 .gap-s {
@@ -68,13 +85,57 @@
 }
 /* 零宽空格挡住 WebKit 画错位置的间隙，也让换行落在间隙处，行首不会多出空 */
 .gap-s::before,
-.gap-e::after,
-.gap-0::before,
-.gap-0::after {
+.gap-e::after {
     content: "\200b";
+}
+/* 不可断开的零宽字符：脚注号两边不留空也不换行。标题的断点由 wbr 给，间隙处和标点后面都不许断 */
+.gap-0::before,
+.gap-0::after,
+.ui-join::before,
+.ui-words .gap-e::after {
+    content: "\2060";
 }
 .squeeze {
     margin-inline-end: -0.5em;
+}
+/* 公式和紧挨着它的标点写在一行，见 text/typeset.ts。WebKit 看后面那一块的父元素来决定能不能
+   断，所以整个设成不换行，只把长公式的第二块起放开 */
+.glue {
+    white-space: nowrap;
+}
+.glue-free {
+    white-space: normal;
+}
+
+/* ---------- 论文图，见 ui/figures.ts ---------- */
+
+.paper-figure {
+    opacity: 0;
+    /* 一直没等到结果，也不能总空着 */
+    animation: paper-figure-late 0.2s 3s forwards;
+}
+@keyframes paper-figure-late {
+    to {
+        opacity: 1;
+    }
+}
+/* 露面时渐显；收起时立刻收，不然深色里会先白一下 */
+.paper-figure[data-look] {
+    opacity: 1;
+    transition: opacity var(--fade);
+    animation: none;
+}
+/* 白的地方透出纸色；深色里反过来，黑的地方透出纸色 */
+.paper-figure[data-look="white"] {
+    mix-blend-mode: multiply;
+}
+.paper-figure[data-look="night"] {
+    mix-blend-mode: screen;
+}
+.paper-figure[data-look="dimmed"] {
+    border-radius: 4px;
+    background: #fff;
+    filter: brightness(0.88);
 }
 
 /* ---------- 页面与页头 ---------- */
@@ -92,6 +153,11 @@ main.page.headed {
     border-top: 0;
     /* 键盘与锚点滚动时不被页头盖住 */
     scroll-padding-top: calc(var(--bar-height) + 12px);
+}
+/* 栏里的控件一直露在外面。上面那段留白若还在，WebKit 会当它们被盖住了，聚焦时、
+   每敲一个字都把页面往上推半屏 */
+main.page.headed:has(> .ui-bar :focus) {
+    scroll-padding-top: 0;
 }
 main.page.headed.wide {
     --page-max: 1600px;
@@ -117,10 +183,6 @@ main.page.headed.wide {
     pointer-events: none;
     background: var(--paper);
     box-shadow: 0 0.5px 0 var(--hairline);
-    opacity: 0;
-    animation: ui-bar-solid linear both;
-    animation-timeline: scroll(nearest block);
-    animation-range: 0 24px;
 }
 .ui-bar-title {
     min-width: 0;
@@ -128,10 +190,21 @@ main.page.headed.wide {
     white-space: nowrap;
     text-overflow: ellipsis;
     font: 600 var(--text-lead) var(--font-ui);
-    opacity: 0;
-    animation: ui-bar-title linear both;
-    animation-timeline: scroll(nearest block);
-    animation-range: 44px 84px;
+}
+/* 跟着滚动显隐要 macOS 26 的浏览器；更早的系统一直显示底和标题 */
+@supports (animation-timeline: scroll()) {
+    .ui-bar::before {
+        opacity: 0;
+        animation: ui-bar-solid linear both;
+        animation-timeline: scroll(nearest block);
+        animation-range: 0 24px;
+    }
+    .ui-bar-title {
+        opacity: 0;
+        animation: ui-bar-title linear both;
+        animation-timeline: scroll(nearest block);
+        animation-range: 44px 84px;
+    }
 }
 .ui-bar-tools {
     display: flex;
@@ -170,6 +243,7 @@ main.page.headed.wide {
 .ui-page-title h1 {
     margin: 0;
     font: 700 var(--text-large) var(--font-title);
+    text-wrap: balance;
 }
 .ui-page-title h1 + p {
     margin: 6px 0 0;
@@ -193,6 +267,7 @@ main.page.headed.wide {
     background: var(--fill-2);
     color: var(--accent-text);
     font: 600 var(--text-note) var(--font-ui);
+    text-decoration: none;
     white-space: nowrap;
     cursor: default;
     transition:
@@ -366,12 +441,55 @@ main.page.headed.wide {
         0 6px 20px rgb(0 0 0 / 0.07);
 }
 
+/* 工具栏里的搜索框 */
+.ui-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 216px;
+    height: 36px;
+    padding: 0 7px 0 12px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-2);
+}
+.ui-search:focus-within {
+    box-shadow:
+        var(--glass-edge),
+        0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.ui-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ui-search input::placeholder {
+    color: var(--ink-3);
+}
+.ui-search button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill-1);
+    color: var(--ink-2);
+}
+
 .ui-link {
     padding: 2px 0;
     border: 0;
     background: none;
     color: var(--accent-text);
     font: 400 var(--text-body) var(--font-ui);
+    text-decoration: none;
     white-space: nowrap;
     cursor: default;
 }
@@ -380,20 +498,46 @@ main.page.headed.wide {
     text-underline-offset: 3px;
 }
 
-/* 换个助手来写：一个推荐的按钮，其余的收进菜单 */
+/* 换个助手来写：一个推荐的按钮，其余的收进菜单；已经换过的只说一句 */
 .ui-switch-assistant {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-3);
+}
+.ui-switch-now {
+    align-self: center;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* 点开一份名单换一种看法，如排序、时间范围 */
+.ui-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: var(--control);
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 500 var(--text-body) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+}
+.ui-pick:is(:hover, [aria-expanded="true"]) {
+    color: var(--ink);
 }
 
 :is(
     .ui-pill,
     .ui-icon,
     .ui-link,
+    .ui-pick,
     .btn-primary,
     .btn-ghost,
-    .segmented-item
+    .segmented-item,
+    .ui-search button
 ):focus-visible {
     outline: var(--ring);
     outline-offset: 1px;
@@ -508,7 +652,7 @@ main.page.headed.wide {
 }
 .ui-popover {
     max-width: min(420px, calc(100vw - 24px));
-    max-height: calc(100dvh - 24px);
+    max-height: var(--room, calc(100dvh - 24px));
     padding: var(--gap-4);
     overflow: auto;
 }
@@ -809,8 +953,14 @@ main.page.headed.wide {
 }
 .ui-empty-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--gap-2);
     margin-top: var(--gap-3);
+}
+/* 按钮还在正中，这一句写在它下面 */
+.ui-empty-actions > .ui-switch-now {
+    flex-basis: 100%;
 }
 
 /* ---------- 论文条目与封面 ---------- */
@@ -985,8 +1135,11 @@ main.page.headed.wide {
 .paper-why-papers {
     width: 360px;
 }
+.paper-why-papers > p {
+    margin-bottom: var(--gap-2);
+}
 /* 原话要读得完整 */
-.paper-why-papers .paper-lockup-note {
+.paper-lockup-note:has(> .paper-why-quote) {
     -webkit-line-clamp: 5;
 }
 

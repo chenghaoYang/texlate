@@ -3,35 +3,35 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { ExplorerBlock } from "../api/client";
 import Icon from "../components/Icon";
-import Title from "../ui/Title";
 import { Slider } from "../ui/controls";
 import { contextMenu, type MenuEntry } from "../ui/menu";
-import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip from "./Cite";
+import { copyImage, copyTable } from "./capture";
 import Curve from "./Curve";
-import { compile } from "./expr";
-import { num, withUnit } from "./numbers";
+import Heading from "./Heading";
+import { withAxisUnit, withUnit } from "./numbers";
 import {
+    acrossOf,
+    explained,
+    givenOf,
+    modelOf,
     nudged,
     shareOf,
+    show,
     snap,
     tidy,
     valueAt,
     type Input,
     type Values,
 } from "./params";
-import { Rich } from "./Rich";
+import { Inline, Rich } from "./Rich";
 import { s } from "./strings";
-
-const show = (input: Input, value: number) => withUnit(num(value), input.unit);
+import { explorerTable } from "./tables";
 
 export default function Explorer(props: { block: ExplorerBlock }) {
     let root!: HTMLElement;
     const inputs = () => props.block.inputs;
     const outputs = () => props.block.outputs;
-    const given = createMemo<Values>(() =>
-        Object.fromEntries(inputs().map((input) => [input.id, input.value])),
-    );
+    const given = createMemo(() => givenOf(props.block));
     const [moved, setMoved] = createSignal<Values>({});
     const values = createMemo<Values>(() => ({ ...given(), ...moved() }));
     const changed = () =>
@@ -40,48 +40,14 @@ export default function Explorer(props: { block: ExplorerBlock }) {
         setMoved((all) => ({ ...all, [input.id]: value }));
     const reset = () => setMoved({});
 
-    const formulas = createMemo(() => {
-        const names = inputs().map((input) => input.id);
-        return new Map(
-            outputs().map((output) => [output.id, compile(output.expr, names)]),
-        );
-    });
-    const result = (id: string, env: Values) => formulas().get(id)?.(env);
-
-    /** 曲线的横轴；只有一个参数时不用写明，参数多又没写明就不画曲线 */
-    const across = createMemo(
-        () =>
-            inputs().find((input) => input.id === props.block.x) ??
-            (inputs().length === 1 ? inputs()[0] : undefined),
-    );
+    const model = createMemo(() => modelOf(props.block));
+    const result = (id: string, env: Values) => model()(id, env);
+    const across = createMemo(() => acrossOf(props.block));
     const up = createMemo(
         () =>
             outputs().find((output) => output.id === props.block.y) ??
             outputs()[0],
     );
-
-    /** 有横轴时沿着它取九处，没有时只有现在这一组 */
-    const table = (): DataTable => {
-        const [input, now] = [across(), values()];
-        const rows = input
-            ? Array.from({ length: 9 }, (_, i) => ({
-                  ...now,
-                  [input.id]: snap(input, valueAt(input, i / 8)),
-              }))
-            : [now];
-        return {
-            columns: [...inputs(), ...outputs()].map((item) => item.label),
-            rows: rows.map((env) => [
-                ...inputs().map((item) => show(item, env[item.id])),
-                ...outputs().map((item) => {
-                    const value = result(item.id, env);
-                    return value === undefined
-                        ? "—"
-                        : withUnit(tidy(value), item.unit);
-                }),
-            ]),
-        };
-    };
 
     const actions = (): MenuEntry[] => [
         { label: s.reset, icon: "undo", disabled: !changed(), run: reset },
@@ -94,7 +60,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
         {
             label: s.copyData,
             icon: "copy",
-            run: () => void copyTable(table()),
+            run: () => void copyTable(explorerTable(props.block, values())),
         },
     ];
 
@@ -104,10 +70,8 @@ export default function Explorer(props: { block: ExplorerBlock }) {
             class="bk-explorer"
             onContextMenu={(e) => contextMenu(actions)(e)}
         >
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
-            <Rich class="bk-explorer-text" text={props.block.text} />
+            <Heading text={props.block.title} />
+            <Rich class="bk-explorer-text" text={explained(props.block)} />
             <div class="bk-lab" classList={{ curved: !!across() }}>
                 <dl class="bk-results" aria-live="polite">
                     <For each={outputs()}>
@@ -159,7 +123,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
                     {(input) => (
                         <Curve
                             input={input()}
-                            label={up().label}
+                            label={withAxisUnit(up().label, up().unit)}
                             result={(env) => result(up().id, env)}
                             given={given()}
                             now={values()}
@@ -211,10 +175,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
             </div>
             <figcaption class="bk-note bk-lab-foot">
                 <span>
-                    {s.derived}
-                    <Show when={props.block.cite}>
-                        {(cite) => <CiteChip cite={cite()} />}
-                    </Show>
+                    <Inline text={s.derived} cite={props.block.cite} />
                 </span>
                 <button
                     type="button"

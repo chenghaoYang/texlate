@@ -3,6 +3,7 @@
 import { createSignal, For, Show } from "solid-js";
 import type { PaperCard, Reason } from "../api/client";
 import Popover from "../ui/Popover";
+import Title from "../ui/Title";
 import PaperLockup from "./PaperLockup";
 import { s } from "./strings";
 
@@ -12,24 +13,33 @@ export default function Why(props: {
     known: Record<string, PaperCard>;
 }) {
     let anchor: HTMLButtonElement | undefined;
+    let list: HTMLDivElement | undefined;
     const [open, setOpen] = createSignal(false);
+    const show = (e: MouseEvent) => {
+        setOpen(true);
+        // 用键盘打开的，焦点也到列出的论文上
+        if (!e.detail) list?.querySelector("button")?.focus();
+    };
     const papers = () =>
         props.reason.papers.flatMap((key) => props.known[key] ?? []);
     /** 原话出自理由里的头一篇 */
     const quoteFrom = ({ key }: PaperCard) =>
-        key === props.reason.papers[0] && props.reason.quote
-            ? `“${props.reason.quote}”`
-            : undefined;
+        key === props.reason.papers[0] && props.reason.quote ? (
+            <span class="paper-why-quote">“{props.reason.quote}”</span>
+        ) : undefined;
     return (
-        <Show when={papers().length} fallback={props.reason.text}>
+        <Show
+            when={papers().length}
+            fallback={<Title text={props.reason.text} />}
+        >
             <button
                 ref={(el) => (anchor = el)}
                 type="button"
                 class="paper-why"
                 aria-expanded={open()}
-                onClick={() => setOpen(true)}
+                onClick={show}
             >
-                {props.reason.text}
+                <Title text={props.reason.text} />
             </button>
             <Popover
                 open={open()}
@@ -39,15 +49,17 @@ export default function Why(props: {
                 class="paper-why-papers"
             >
                 <p class="ui-note">{s.support(papers().length)}</p>
-                <For each={papers()}>
-                    {(paper) => (
-                        <PaperLockup
-                            paper={paper}
-                            size="s"
-                            note={quoteFrom(paper)}
-                        />
-                    )}
-                </For>
+                <div ref={(el) => (list = el)}>
+                    <For each={papers()}>
+                        {(paper) => (
+                            <PaperLockup
+                                paper={paper}
+                                size="s"
+                                note={quoteFrom(paper)}
+                            />
+                        )}
+                    </For>
+                </div>
             </Popover>
         </Show>
     );

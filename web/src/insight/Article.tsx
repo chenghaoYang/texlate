@@ -10,12 +10,14 @@ import { BlockScope } from "../blocks/context";
 import { decode, parseInline } from "../blocks/prose";
 import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
+import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import Title from "../ui/Title";
 import {
-    agentName,
-    chosenAgent,
+    createElapsed,
     isLive,
+    lost,
     nameOf,
     stepOf,
     type Reading,
@@ -23,9 +25,12 @@ import {
 } from "./reading";
 import Step from "./Step";
 import { s } from "./strings";
+import Trouble from "./Trouble";
 
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
+/** 等到平时的这么多倍还没有第一段，就说明比平时久 */
+const LATE = 1.5;
 /** 大段文字超过这么多字才收起来，再短就一眼看得完 */
 const GLANCE = 120;
 
@@ -178,16 +183,27 @@ function Section(props: {
 function Progress(props: {
     reading: Reading;
     shown: InsightReading;
-    ahead: number;
+    view: View;
 }) {
+    const queued = () => props.shown.status === "queued";
+    const seconds = createElapsed(() => props.shown.started_at);
     const step = () =>
-        props.reading.error() ? s.offline : stepOf(props.shown, props.ahead);
+        props.reading.error()
+            ? s.offline
+            : stepOf(props.shown, props.view.ahead);
     /** 动笔前唯一在变的真实进展 */
     const thought = () => {
         const tokens = Math.floor(props.shown.thought / ROUGH) * ROUGH;
         return props.shown.stage === "reading" && tokens
             ? s.thought(tokens)
             : undefined;
+    };
+    /** 第一段大约什么时候出现；没有用这个助手写过就不猜 */
+    const usual = () => {
+        const { pace } = props.view;
+        if (queued()) return "";
+        if (!pace) return s.gradual;
+        return seconds() > pace.first * LATE ? s.late : s.usual(pace);
     };
     return (
         <div class="insight-progress">
@@ -198,7 +214,11 @@ function Progress(props: {
                     <i />
                 </div>
             </Show>
-            <Step text={step()} since={props.shown.started_at} more={thought()}>
+            <Step
+                text={step()}
+                since={queued() ? undefined : props.shown.started_at}
+                more={thought()}
+            >
                 <button
                     type="button"
                     class="ui-link"
@@ -208,7 +228,7 @@ function Progress(props: {
                 </button>
             </Step>
             <Show when={!props.shown.sections.length}>
-                <p class="insight-aside">{s.leave}</p>
+                <p class="insight-aside">{s.leave(usual())}</p>
             </Show>
         </div>
     );
@@ -228,6 +248,12 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                     >
                         {s.retry}
                     </button>
+                    <SwitchAssistant
+                        reason={props.shown.error}
+                        agent={props.shown.agent}
+                        onRetry={() => props.reading.write()}
+                        large
+                    />
                 </Empty>
             }
         >
@@ -240,6 +266,11 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                 >
                     {s.resume}
                 </button>
+                <SwitchAssistant
+                    reason={props.shown.error}
+                    agent={props.shown.agent}
+                    onRetry={() => props.reading.write()}
+                />
                 <button
                     type="button"
                     class="ui-link"
@@ -252,42 +283,96 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
     );
 }
 
-/** 文末的小字：谁写的、依据多少页、去掉了几处 */
-function Colophon(props: { reading: Reading; shown: InsightReading }) {
+/** 文末的小字：谁写的、依据多少页、去掉了几处；不满意就从这里重写，或换成留着的那份 */
+function Colophon(props: {
+    reading: Reading;
+    shown: InsightReading;
+    view: View;
+}) {
     return (
         <footer class="insight-aside">
             <Show when={props.shown.finished_at}>
                 {(at) => (
                     <p>
                         {s.written(
-                            agentName(props.shown.agent),
+                            assistantName(props.shown.agent),
                             props.shown.pages,
                             dayOf(at()),
                         )}
+                        <Show
+                            when={
+                                !props.shown.legacy &&
+                                props.view.source === "ready"
+                            }
+                        >
+                            {" "}
+                            <button
+                                type="button"
+                                class="ui-link"
+                                onClick={() => void props.reading.rewrite()}
+                            >
+                                {s.rewrite}
+                            </button>
+                        </Show>
                     </p>
                 )}
             </Show>
-            <Show when={props.shown.dropped}>
-                <p>{s.dropped(props.shown.dropped)}</p>
-            </Show>
+            <For each={lost(props.shown)}>{(line) => <p>{line}</p>}</For>
             <Show when={props.shown.unread.length}>
                 <p>{s.unread(props.shown.unread)}</p>
+            </Show>
+            <Show when={props.view.previous}>
+                {(kept) => (
+                    <p>
+                        {kept().finished_at
+                            ? s.kept(
+                                  assistantName(kept().agent),
+                                  dayOf(kept().finished_at!),
+                              )
+                            : s.keptEarly}{" "}
+                        <button
+                            type="button"
+                            class="ui-link"
+                            onClick={() => void props.reading.swap()}
+                        >
+                            {s.swap}
+                        </button>
+                    </p>
+                )}
             </Show>
         </footer>
     );
 }
 
-export function Invitation(props: { reading: Reading }) {
+/** 还没写过：说清由谁写、写成什么样、要多久，点了才开始；写不了的说明原因 */
+export function Invitation(props: { reading: Reading; view: View }) {
+    const unready = () =>
+        props.view.source === "ready"
+            ? undefined
+            : s.unready[props.view.source];
     return (
-        <Empty title={s.emptyTitle} text={s.emptyText(chosenAgent())}>
-            <button
-                type="button"
-                class="ui-pill solid lg"
-                onClick={() => void props.reading.write()}
-            >
-                {s.start}
-            </button>
-        </Empty>
+        <Show
+            when={unready()}
+            fallback={
+                <Empty
+                    title={s.emptyTitle}
+                    text={s.emptyText(
+                        assistantName(currentAssistant()),
+                        props.view.pace,
+                    )}
+                >
+                    <button
+                        type="button"
+                        class="ui-pill solid lg"
+                        onClick={() => void props.reading.write()}
+                    >
+                        {s.start}
+                    </button>
+                </Empty>
+            }
+        >
+            {(why) => <Empty title={why().title} text={why().text} />}
+        </Show>
     );
 }
 
@@ -297,6 +382,11 @@ export default function Article(props: {
     view: View;
     context: BlockContext;
 }) {
+    /** 写过新版、又换回早期文字版的，新版还在，换上就好，不必再写一遍 */
+    const renew = () =>
+        props.view.previous && !props.view.previous.legacy
+            ? props.reading.swap()
+            : props.reading.rewrite();
     return (
         <article
             class="insight-article"
@@ -304,16 +394,18 @@ export default function Article(props: {
             data-early={props.shown.legacy || undefined}
         >
             <Show when={props.view.failed}>
-                <p class="insight-aside" role="status">
-                    {s.rewriteFailed(props.view.failed)}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+                {(failed) => (
+                    <Trouble
+                        text={s.rewriteFailed(failed().error)}
+                        of={failed()}
+                        again={
+                            failed().sections.length
+                                ? { label: s.resume, run: props.reading.write }
+                                : { label: s.retry, run: props.reading.rewrite }
+                        }
+                        onDismiss={() => void props.reading.stop()}
+                    />
+                )}
             </Show>
             <Show when={props.shown.legacy && !props.view.failed}>
                 <p class="insight-aside">
@@ -321,7 +413,7 @@ export default function Article(props: {
                     <button
                         type="button"
                         class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
+                        onClick={() => void renew()}
                     >
                         {s.renew}
                     </button>
@@ -348,11 +440,15 @@ export default function Article(props: {
                     <Progress
                         reading={props.reading}
                         shown={props.shown}
-                        ahead={props.view.ahead}
+                        view={props.view}
                     />
                 </Match>
                 <Match when={props.shown.status === "done"}>
-                    <Colophon reading={props.reading} shown={props.shown} />
+                    <Colophon
+                        reading={props.reading}
+                        shown={props.shown}
+                        view={props.view}
+                    />
                 </Match>
             </Switch>
         </article>

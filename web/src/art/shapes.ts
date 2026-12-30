@@ -23,6 +23,69 @@ export const circle = (x: number, y: number, r: number): string => {
     return `M${at([x - r, y])}${arc(2 * r)}${arc(-2 * r)}Z`;
 };
 
+/** 歪着放的椭圆，turn 为弧度 */
+export function oval([x, y]: Point, rx: number, ry: number, turn = 0): string {
+    const dx = Math.cos(turn) * rx;
+    const dy = Math.sin(turn) * rx;
+    const arc = (sign: 1 | -1) =>
+        `A${f(rx)} ${f(ry)} ${f((turn * 180) / Math.PI)} 0 1 ${at([x + dx * sign, y + dy * sign])}`;
+    return `M${at([x - dx, y - dy])}${arc(1)}${arc(-1)}Z`;
+}
+
+export const rect = (x: number, y: number, w: number, h: number): string =>
+    polygon([
+        [x, y],
+        [x + w, y],
+        [x + w, y + h],
+        [x, y + h],
+    ]);
+
+/** 圆头的长条；短边的一半就是圆头的半径 */
+export function pill(x: number, y: number, w: number, h: number): string {
+    const r = Math.min(w, h) / 2;
+    const corner = (dx: number, dy: number) =>
+        `a${f(r)} ${f(r)} 0 0 1 ${f(dx)} ${f(dy)}`;
+    return (
+        `M${at([x + r, y])}h${f(w - 2 * r)}${corner(r, r)}` +
+        `v${f(h - 2 * r)}${corner(-r, r)}` +
+        `h${f(2 * r - w)}${corner(-r, -r)}v${f(2 * r - h)}${corner(r, -r)}Z`
+    );
+}
+
+/** 正多边形，turn 为 0 时有一个角朝上 */
+export const ngon = (
+    [x, y]: Point,
+    r: number,
+    sides: number,
+    turn = 0,
+): string =>
+    polygon(
+        Array.from({ length: sides }, (_, i): Point => {
+            const angle = turn - Math.PI / 2 + (i / sides) * Math.PI * 2;
+            return [x + Math.cos(angle) * r, y + Math.sin(angle) * r];
+        }),
+    );
+
+/** 圆角的五角星，turn 为 0 时一个角朝上 */
+export function star([x, y]: Point, r: number, turn = 0): string {
+    const tips = Array.from({ length: 10 }, (_, i): Point => {
+        const angle = turn - Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const reach = i % 2 ? r * 0.52 : r;
+        return [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach];
+    });
+    // 每个角从两边各让出一截，中间用曲线接上
+    const toward = (a: Point, b: Point): Point => [
+        a[0] + (b[0] - a[0]) * 0.3,
+        a[1] + (b[1] - a[1]) * 0.3,
+    ];
+    const corners = tips.map((tip, i) => {
+        const before = toward(tip, tips[(i + 9) % 10]);
+        const after = toward(tip, tips[(i + 1) % 10]);
+        return `${at(before)}Q${at(tip)} ${at(after)}`;
+    });
+    return `M${corners.join("L")}Z`;
+}
+
 const middle = (a: Point, b: Point): Point => [
     (a[0] + b[0]) / 2,
     (a[1] + b[1]) / 2,
@@ -87,6 +150,37 @@ export function halfLeaf(
         y + Math.cos(angle) * width * 2 * side,
     ];
     return `M${at([x - ax, y - ay])}Q${at(belly)} ${at([x + ax, y + ay])}Z`;
+}
+
+/** 一整片叶子，从叶柄到叶尖，两边各鼓出 belly */
+export function leaf(from: Point, to: Point, belly: number): string {
+    const [mx, my] = middle(from, to);
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const size = Math.hypot(dx, dy) || 1;
+    // 二次曲线的最高点是控制点高度的一半
+    const by = (sign: 1 | -1): Point => [
+        mx - (dy / size) * belly * 2 * sign,
+        my + (dx / size) * belly * 2 * sign,
+    ];
+    return `M${at(from)}Q${at(by(1))} ${at(to)}Q${at(by(-1))} ${at(from)}Z`;
+}
+
+/** 两个同样大的圆相交的部分；离得太远时为空 */
+export function lens(a: Point, b: Point, r: number): string {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const gap = Math.hypot(dx, dy);
+    if (gap < 0.05) return circle(...a, r);
+    if (gap > 1.96 * r) return "";
+    const half = Math.sqrt(r * r - (gap * gap) / 4);
+    const [mx, my] = middle(a, b);
+    const end = (sign: 1 | -1): Point => [
+        mx - (dy / gap) * half * sign,
+        my + (dx / gap) * half * sign,
+    ];
+    const arc = `A${f(r)} ${f(r)} 0 0 0 `;
+    return `M${at(end(1))}${arc}${at(end(-1))}${arc}${at(end(1))}Z`;
 }
 
 /** 莲瓣：根部收窄，七分处最宽，瓣尖收成一点 */

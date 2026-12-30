@@ -1,521 +1,27 @@
-/* ---------- 阅读器 ---------- */
+/* 阅读器里放论文的那一块：左右两栏、分界线、跳回按钮。工具栏与侧边的工具条在 reader/chrome/。 */
 
 .reader {
+    position: relative;
     flex: 1;
     display: flex;
     flex-direction: column;
     min-height: 0;
 }
 
-.reader-toolbar {
-    display: grid;
-    grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
-    align-items: center;
-    gap: 12px;
-    height: 52px;
-    /* 左边是红绿灯和侧栏键 */
-    padding: 0 10px 0 max(10px, var(--window-leading));
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
+/* 压在纸面上的东西用纸的颜色，见 theme/onPaper.ts */
+.on-paper {
+    --paper: var(--page-bg-color);
+    --paper-2: var(--page-chip);
+    --panel: var(--page-bg-color);
+    --ink: var(--page-fg);
+    --ink-2: var(--page-fg-2);
+    --ink-3: var(--page-fg-3);
+    --line: var(--page-line);
+    --line-strong: color-mix(in srgb, var(--page-fg) 30%, var(--page-bg-color));
+    --accent: var(--page-accent-fill);
+    --accent-text: var(--page-accent);
+    --danger: var(--page-danger);
 }
-
-.tb-zone {
-    font-variant-numeric: tabular-nums;
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    min-width: 0;
-}
-
-.tb-sep {
-    width: 1px;
-    height: 14px;
-    background: var(--line-strong);
-    opacity: 0.7;
-    margin: 0 5px;
-    flex: none;
-}
-
-.tb-left {
-    justify-content: flex-start;
-}
-
-.tb-center {
-    justify-content: center;
-}
-
-.tb-right {
-    justify-content: flex-end;
-}
-
-/* 分享弹层定位锚——包住 header 让 .share-pop 顶住工具栏下沿（无论几行） */
-.tb-host {
-    position: relative;
-}
-
-/* 分享弹层：不是 .tb-menu（内容是块不是清单）——贴右缘、限宽 */
-.share-pop {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 10px;
-    z-index: var(--z-modal);
-    width: min(340px, calc(100vw - 20px));
-    padding: 14px 16px;
-    font-size: 13px;
-    color: var(--ink-2);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: var(--shadow-pop);
-}
-
-.share-pop-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 8px;
-}
-
-.share-pop-text {
-    margin: 0;
-    flex: 1;
-    min-width: 0;
-}
-
-.pop-close {
-    flex: none;
-    width: 24px;
-    height: 24px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--ink-2);
-    font-size: 16px;
-    line-height: 1;
-}
-
-.pop-close:hover {
-    color: var(--ink);
-    background: var(--paper-2);
-}
-
-.pop-close:focus-visible {
-    outline: var(--ring);
-    outline-offset: 2px;
-}
-
-/* 统计与诊断弹层（顶栏触发，宽于分享弹层以容纳 stat-strip + by_stage 表格） */
-.stats-pop {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 10px;
-    z-index: var(--z-modal);
-    width: min(560px, calc(100vw - 20px));
-    max-height: min(72vh, 560px);
-    overflow: auto;
-    padding: 14px 16px;
-    font-size: 13px;
-    color: var(--ink);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: var(--shadow-pop);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.stats-pop-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
-}
-
-.stats-pop-head > strong {
-    flex: none;
-}
-
-.stats-pop-head > .pop-close {
-    flex: none;
-    align-self: flex-start;
-}
-
-.stats-pop-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    min-width: 0;
-    margin-left: auto;
-    gap: 8px;
-    font-size: 12px;
-}
-
-.stats-pop-model {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    max-width: 180px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.stats-pop .stat-strip {
-    margin-top: 0;
-}
-
-.tb-title {
-    min-width: 0; /* flex 可缩——窄屏 ellipsis 截断而非整项消失 */
-    max-width: 320px;
-    margin-left: 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-    font-size: 13px;
-}
-
-.tb-spacer {
-    flex: 1;
-}
-
-.tb-btn {
-    padding: 6px 12px;
-    font-size: 13px;
-    background: transparent;
-    color: var(--ink-2);
-    border: 1px solid var(--line-strong);
-    border-radius: 8px;
-    white-space: nowrap;
-}
-
-.tb-btn:hover:not(:disabled) {
-    color: var(--ink);
-}
-
-/* 工具栏内统一 30px 高与 ghost 按钮观感，不影响弹窗/面板内的 .tb-btn */
-.reader-toolbar .tb-btn {
-    height: 30px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 0 9px;
-    font-size: 12.5px;
-    line-height: 1;
-    border-color: transparent;
-}
-
-/* 悬停用墨色淡底：--paper-2 在各暗色板里忽深忽浅 */
-.reader-toolbar .tb-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-    color: var(--ink);
-}
-
-.reader-toolbar .tb-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-
-.reader-toolbar .tb-icon-btn {
-    width: 30px;
-    padding: 0;
-    font-size: 14px;
-}
-
-.reader-toolbar .tb-icon-btn .tx-icon {
-    width: 15px;
-    height: 15px;
-}
-
-.reader-toolbar .tb-more-btn {
-    position: relative;
-}
-
-/* 放在 .reader-toolbar .tb-btn 之后并以同等权重声明，确保字号与宽度上限不被覆盖。
-   用量是读完才会看的数，退成三级文本，不与翻页缩放争眼 */
-.reader-toolbar .tb-stats {
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink-3);
-    max-width: 170px;
-    min-width: 0;
-}
-
-.tb-stats-text {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.tb-dot {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cinnabar);
-}
-
-/* toggle-on 态用松绿——朱砂是警示/品牌色，押在开关态上读作「出错」 */
-.tb-btn.on,
-.reader-toolbar .tb-btn.on {
-    color: var(--pine);
-    border-color: transparent;
-    background: color-mix(in srgb, var(--pine) 12%, transparent);
-}
-
-.tb-select {
-    padding: 6px 8px;
-    font-size: 13px;
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    border-radius: 8px;
-    color: var(--ink);
-}
-
-.reader-toolbar .tb-select {
-    height: 30px;
-    line-height: 28px;
-    gap: 4px;
-    padding: 0 8px;
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--ink-2);
-    cursor: pointer;
-    white-space: nowrap;
-    align-items: center;
-    box-sizing: border-box;
-}
-
-.reader-toolbar .tb-select:hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-    color: var(--ink);
-}
-
-.tb-select:focus,
-.tb-page input:focus {
-    border-color: var(--cinnabar);
-    outline: var(--ring);
-}
-
-.tb-page {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    height: 30px;
-    font-size: 12.5px;
-    color: var(--ink-3);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-
-.reader-toolbar .tb-page-btn {
-    width: 24px;
-    height: 26px;
-    padding: 0;
-    border-radius: 7px;
-}
-
-.tb-page-total {
-    line-height: 26px;
-    padding: 0 3px;
-}
-
-/* 页码框只留淡底示意可改，聚焦才出描边 */
-.tb-page input {
-    width: 42px;
-    height: 26px;
-    padding: 0 4px;
-    box-sizing: border-box;
-    text-align: center;
-    font: inherit;
-    line-height: 24px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: color-mix(in srgb, var(--ink) 5%, transparent);
-    color: var(--ink);
-    /* 自带 spin 钮在窄框里白占地方 */
-    appearance: textfield;
-    -moz-appearance: textfield;
-}
-
-.tb-page input::-webkit-outer-spin-button,
-.tb-page input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-}
-
-.tb-page input:disabled {
-    opacity: 0.5;
-}
-
-.tb-menu-wrap {
-    position: relative;
-}
-
-.tb-menu {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    min-width: 224px;
-    width: max-content;
-    max-width: min(300px, calc(100vw - 24px));
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: var(--shadow-pop);
-    padding: 5px;
-    z-index: var(--z-card);
-    display: flex;
-    flex-direction: column;
-}
-
-.tb-menu a,
-.tb-menu button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 7px 10px;
-    font-size: 13px;
-    color: var(--ink);
-    text-decoration: none;
-    border-radius: 8px;
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-.tb-menu a > span:not(.nav-badge),
-.tb-menu button > span:not(.nav-badge) {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.tb-menu a .tx-icon,
-.tb-menu button .tx-icon {
-    color: var(--ink-3);
-    flex: none;
-}
-
-.tb-menu .nav-badge {
-    margin-left: auto;
-    flex: none;
-}
-
-.tb-menu button {
-    text-align: left;
-    background: transparent;
-    border: 0;
-}
-
-.tb-menu button.on {
-    color: var(--pine);
-    font-weight: 600;
-}
-
-.tb-menu button.on .tx-icon {
-    color: var(--pine);
-}
-
-.tb-menu a:hover,
-.tb-menu button:hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
-/* ⋯ 菜单内嵌控件行（select 带 role="menuitem"，方向键与 Home/End 由 stopMenuSelectNav 拦截不触发菜单 roving） */
-.tb-menu-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 10px;
-    font-size: 13px;
-    color: var(--ink-2);
-    white-space: nowrap;
-}
-
-.tb-menu-label {
-    flex: none;
-    white-space: nowrap;
-}
-
-.tb-menu-row .tb-select,
-.reader-toolbar .tb-menu-row .tb-select {
-    flex: 0 0 auto;
-    min-width: 132px;
-    height: 28px;
-    line-height: 26px;
-    padding: 0 8px;
-    border: 1px solid var(--line-strong);
-    background: var(--paper);
-    color: var(--ink);
-    border-radius: 8px;
-    white-space: nowrap;
-    align-items: center;
-    box-sizing: border-box;
-    cursor: pointer;
-}
-
-.tb-menu-row .tb-select:hover,
-.reader-toolbar .tb-menu-row .tb-select:hover {
-    background: var(--paper-2);
-    border-color: var(--line-strong);
-    color: var(--ink);
-}
-
-.tb-menu-sep {
-    height: 1px;
-    background: var(--line);
-    margin: 4px 6px;
-}
-
-/* ⋯ 溢出菜单桌面常驻；仅窄屏展开的折叠控件段桌面隐藏 */
-.tb-more-wrap {
-    display: block;
-}
-
-.tb-menu-narrow {
-    display: none;
-}
-
-/* PDF 侧栏未保存批注提示圆点 */
-.pane-rail .rail-btn {
-    position: relative;
-}
-
-.pane-rail .rail-btn.has-annot {
-    color: var(--ochre-deep);
-}
-
-.rail-dot {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--cinnabar);
-    pointer-events: none;
-}
-
-/* ---------- 双栏 ---------- */
 
 .panes {
     position: relative;
@@ -524,38 +30,19 @@
     min-height: 0;
     background: var(--gutter);
 }
-
+/* 重排与精读整页是一张纸，正文还没画出来的一瞬也不露出纸外的底色 */
+.panes.sheet {
+    background: var(--page-bg-color);
+}
 .panes.swapped {
     flex-direction: row-reverse;
 }
-
 .pane-slot {
     position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
 }
-
-/* 分栏拖拽条：几何尺寸由 ReaderShell 内联固定（宽 5px），这里管底色与正中 1px 分界。
-   分界画在条上而非 .pane-slot + .pane-slot——两栏之间隔着本条，相邻选择器从不命中 */
-.pane-divider {
-    position: relative;
-    background: transparent;
-    transition: background 0.15s ease;
-}
-
-.pane-divider::after {
-    content: "";
-    position: absolute;
-    inset: 0 2px;
-    background: var(--line-strong);
-}
-
-.pane-divider:hover,
-.pane-divider:active {
-    background: color-mix(in srgb, var(--cinnabar) 32%, transparent);
-}
-
 .pane {
     position: relative;
     flex: 1;
@@ -563,411 +50,100 @@
     min-height: 0;
 }
 
-/* 当前窗格的顶缘标记只在双栏时有意义，单栏没有第二个可选 */
-.panes:not(.single) .pane.active::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: color-mix(in srgb, var(--cinnabar) 60%, transparent);
-    z-index: 5;
-    pointer-events: none;
+/* 线只有一根发丝细，两侧各放宽两个像素才好抓 */
+.pane-divider {
+    position: relative;
+    z-index: 7;
+    flex: none;
+    width: 5px;
+    margin-inline: -2px;
+    background: linear-gradient(var(--hairline), var(--hairline)) center / 1px
+        100% no-repeat;
+    cursor: col-resize;
+    touch-action: none;
+}
+.pane-divider:is(:hover, :active, :focus-visible) {
+    background: linear-gradient(var(--accent), var(--accent)) center / 2px 100%
+        no-repeat;
+    outline: none;
 }
 
 .pane-veil {
     position: absolute;
     inset: 0;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--paper-2);
+    background: var(--gutter);
     color: var(--ink-2);
-    font-size: 13px;
-    z-index: 4;
+    font: 400 var(--text-body) var(--font-ui);
 }
-
 .pane-veil.pane-error {
     color: var(--danger);
 }
 
-/* 跳回按钮：贴在窗格底部居中 */
-
+/* 压在纸面上的两样：跳回按钮和查找条 */
+.jump-back,
+.findbar {
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    color: var(--ink);
+    box-shadow: var(--glass-edge), var(--lift-2);
+    animation: reader-in 0.2s ease-out;
+}
 .jump-back {
     position: absolute;
     bottom: 22px;
     left: 50%;
-    transform: translateX(-50%);
     z-index: var(--z-sticky);
-    padding: 8px 18px;
-    background: var(--ink);
-    color: var(--paper);
+    height: var(--control-lg);
+    padding: 0 18px;
     border: 0;
-    border-radius: 999px;
-    font-size: 13px;
-    box-shadow: var(--shadow);
+    border-radius: var(--radius-pill);
+    font: 500 var(--text-body) var(--font-ui);
+    translate: -50% 0;
+    cursor: default;
 }
-
 .jump-back:hover {
-    background: var(--cinnabar-deep);
+    background: var(--panel);
 }
-
-@media (max-width: 1399px) {
-    .reader-toolbar .tb-stats {
-        max-width: 140px;
-    }
+.jump-back:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
 }
-
-@media (max-width: 1279px) {
-    .reader-toolbar {
-        grid-template-columns: minmax(0, 1fr) auto auto;
+@keyframes reader-in {
+    from {
+        opacity: 0;
     }
 }
 
-@media (max-width: 1024px) {
-    .reader-toolbar .tb-opt {
-        display: none;
-    }
-
-    .tb-menu-narrow {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .tb-title {
-        max-width: 150px;
-    }
-}
-
-@media (max-width: 640px) {
-    .reader-toolbar {
-        display: flex;
-        height: auto;
-        min-height: 52px;
-        padding: 6px 8px 8px max(8px, var(--window-leading));
-        gap: 6px;
-        flex-wrap: wrap;
-    }
-
-    /* 基准取 0：长标题自己省略，不把右侧动作挤到下一行 */
-    .tb-left {
-        flex: 1 1 0;
-        min-width: 0;
-    }
-
-    .tb-right {
-        flex: 0 0 auto;
-        margin-left: auto;
-    }
-
-    .tb-center {
-        order: 3;
-        flex: 1 1 100%;
-    }
-
-    .tb-title {
-        max-width: none;
-    }
-
-    /* 触屏加高一档；模式切换整行均分，拇指好点 */
-    .reader-toolbar .tb-btn,
-    .reader-toolbar .tb-editions,
-    .reader-toolbar .segmented {
-        height: 34px;
-    }
-
-    .reader-toolbar .tb-icon-btn {
-        width: 34px;
-    }
-
-    .reader-toolbar .tb-page-btn {
-        width: 28px;
-    }
-
-    .reader-toolbar .segmented {
-        flex: 1;
-    }
-
-    .reader-toolbar .segmented-item {
-        flex: 1;
-        height: 28px;
-        padding: 0 6px;
-        font-size: 13px;
-    }
-
+/* 手机宽度：两栏改成上下两半 */
+@container page (max-width: 640px) {
     .panes {
         flex-direction: column;
     }
-
     .panes.swapped {
         flex-direction: column-reverse;
     }
-
     .pane-divider {
         display: none;
     }
-
     .panes:not(.single) .pane-slot ~ .pane-slot {
-        border-block-start: 1px solid var(--line-strong);
+        border-block-start: 1px solid var(--hairline);
     }
-
     .panes.swapped:not(.single) .pane-slot ~ .pane-slot {
         border-block-start: 0;
-        border-block-end: 1px solid var(--line-strong);
+        border-block-end: 1px solid var(--hairline);
     }
-
     .pane-html-body {
         padding: 36px 20px 60vh;
     }
 }
 
-.reader-toolbar .tb-select.tb-editions {
-    min-width: 88px;
-    width: 156px;
-    flex-shrink: 1;
-    text-overflow: ellipsis;
-}
-@media (max-width: 900px) {
-    .tb-left:has(.tb-editions) .tb-title {
-        display: none;
-    }
-}
+/* ---------- 翻译进度：已完成的退为浅色，眼下这一步最醒目 ---------- */
 
-/* 阅读器精修层：追加在 reader.css 末尾。
-   纸面是主角：蓝色表示选中与当前位置，朱色只留给书签。
-   - 不写 display：工具按钮靠断点逐级隐藏，写了会把它们重新放出来。
-   - 不改工具栏的高度和 padding：PDF 可视区尺寸、原生标题栏安全区都依赖它们。
-   - 工具栏不加 backdrop-filter / filter / transform：会形成层叠上下文，下拉菜单会被阅读区盖住。 */
-
-.reader,
-.task-progress,
-.guide {
-    --rd-accent: var(--accent, #0a7aff);
-    --rd-accent-soft: var(
-        --accent-soft,
-        color-mix(in srgb, var(--rd-accent) 13%, transparent)
-    );
-    /* 小字用的蓝：掺一点墨色，浅色下更深、深色下更亮 */
-    --rd-accent-ink: color-mix(in srgb, var(--rd-accent) 74%, var(--ink));
-    --rd-hair: color-mix(in srgb, var(--ink) 11%, transparent);
-    --rd-edge: 0 0 0 0.5px color-mix(in srgb, var(--ink) 16%, transparent);
-    --rd-fill: color-mix(in srgb, var(--ink) 6%, transparent);
-    --rd-fill-2: color-mix(in srgb, var(--ink) 11%, transparent);
-    --rd-chrome: color-mix(in srgb, var(--panel) 96.5%, var(--ink));
-    /* 掺白而不写死白色：浅色得到白瓷，深色得到比底槽亮一档的石墨 */
-    --rd-raised: color-mix(in srgb, var(--panel) 82%, white);
-}
-
-/* 工具栏 */
-.reader .reader-toolbar {
-    border-bottom-color: var(--rd-hair);
-}
-.reader .tb-title {
-    color: var(--ink);
-    font-weight: 600;
-}
-.reader .tb-sep {
-    background: var(--rd-fill-2);
-    opacity: 1;
-}
-.reader .tb-page input {
-    color: var(--ink);
-    background: var(--rd-fill);
-    border-color: transparent;
-    border-radius: 6px;
-}
-.reader .tb-page input:focus {
-    background: var(--paper);
-}
-
-/* 纸面与分栏。页阴影向上最多伸出 8px，小于页间距，不会压到上一页 */
-.reader .pdf-container .pdfViewer .page {
-    box-shadow:
-        var(--rd-edge),
-        0 1px 2px rgb(0 0 0 / 0.06),
-        0 6px 20px -6px rgb(0 0 0 / 0.2);
-}
-/* 两栏之间像书脊：一根发丝线，两侧带极浅的暗部 */
-.reader .pane-divider {
-    background:
-        linear-gradient(var(--rd-hair), var(--rd-hair)) center / 1px 100%
-            no-repeat,
-        linear-gradient(90deg, transparent, var(--rd-fill), transparent);
-}
-.reader .pane-divider:is(:hover, :active, :focus-visible) {
-    background: linear-gradient(var(--rd-accent), var(--rd-accent)) center / 2px
-        100% no-repeat;
-}
-/* 当前操作的一栏：顶端一枚短标，代替横贯整栏的色条 */
-.reader .panes:not(.single) .pane.active::before {
-    left: calc(50% - 20px);
-    right: auto;
-    width: 40px;
-    height: 3px;
-    border-radius: 0 0 3px 3px;
-    background: var(--rd-accent);
-}
-
-/* 浮层：只有这两处压在纸面上，用半透明材质 */
-.reader :is(.jump-back, .findbar) {
-    background: color-mix(in srgb, var(--panel) 84%, transparent);
-    -webkit-backdrop-filter: blur(24px) saturate(1.7);
-    backdrop-filter: blur(24px) saturate(1.7);
-}
-.reader .jump-back {
-    color: var(--ink);
-    font-weight: 500;
-    box-shadow:
-        var(--rd-edge),
-        0 2px 6px rgb(0 0 0 / 0.1),
-        0 10px 30px -8px rgb(0 0 0 / 0.32);
-}
-.reader .jump-back svg {
-    color: var(--rd-accent);
-}
-.reader .findbar {
-    border-color: var(--rd-hair);
-    border-radius: 12px;
-}
-.reader .fb-input {
-    background: var(--rd-fill);
-    border-color: transparent;
-    border-radius: 7px;
-}
-
-/* 侧栏。改写局部 --panel，里面的吸顶标题和按钮会跟着一起变 */
-.reader :is(.pane-rail, .pane-side) {
-    --panel: var(--rd-chrome);
-    border-inline-end-color: var(--rd-hair);
-}
-.reader :is(.rail-btn, .ol-item, .att-item) {
-    border-radius: 7px;
-}
-.reader .ol-item {
-    padding-inline: 6px;
-}
-.reader .att-item {
-    background: transparent;
-    border-color: transparent;
-}
-/* 缩略图画好后去掉外框，只留一张带影子的小纸；未渲染时仍保留占位框 */
-.reader .thumb-btn {
-    border-radius: 8px;
-}
-.reader .thumb-btn:has(canvas, img) {
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
-}
-.reader .thumb-btn :is(canvas, img) {
-    border-radius: 2px;
-    box-shadow:
-        var(--rd-edge),
-        0 1px 4px rgb(0 0 0 / 0.14);
-}
-.reader .side-bookmarks .bookmark-toggle {
-    background: color-mix(in srgb, var(--cinnabar) 9%, var(--rd-chrome));
-    border-color: transparent;
-    border-radius: 8px;
-    box-shadow: 0 0 0 6px var(--rd-chrome); /* 吸顶时遮住圆角旁露出的列表 */
-}
-/* 书签丝带；行内已有图标时不重复画 */
-.reader .side-bookmarks .att-item:not(:has(svg))::before {
-    content: "";
-    flex: none;
-    width: 8px;
-    height: 12px;
-    background: var(--cinnabar);
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 70%, 0 100%);
-}
-
-/* 交互状态。悬停在前、选中在后：同权重时选中态不会被悬停盖掉 */
-@media (hover: hover) {
-    .reader
-        .reader-toolbar
-        :is(.tb-btn, .tb-select):where(:not(:disabled)):hover {
-        color: var(--ink);
-        background: var(--rd-fill);
-    }
-    .reader :is(.rail-btn, .thumb-btn, .ol-item, .att-item):hover {
-        background: var(--rd-fill);
-        border-color: transparent;
-    }
-    .reader .side-bookmarks .bookmark-toggle:hover {
-        background: color-mix(in srgb, var(--cinnabar) 15%, var(--rd-chrome));
-    }
-    .reader .jump-back:hover {
-        background: var(--panel);
-    }
-}
-.reader
-    .reader-toolbar
-    :is(.tb-btn, .tb-select):is(:active, [aria-expanded="true"]):where(
-        :not(:disabled)
-    ) {
-    color: var(--ink);
-    background: var(--rd-fill-2);
-}
-.reader .reader-toolbar .tb-btn:is(.on, .active, [aria-pressed="true"]) {
-    color: var(--rd-accent-ink);
-    background: var(--rd-accent-soft);
-}
-.reader .rail-btn.on,
-.reader .thumb-item.selected .thumb-btn,
-.reader .side-bookmarks .att-item[aria-current],
-.reader
-    .ol-item:is(
-        [aria-current]:not([aria-current="false"]),
-        .on,
-        .active,
-        .current
-    ),
-.reader .ol-row:is(.on, .active, .current) .ol-item {
-    color: var(--rd-accent-ink);
-    background: var(--rd-accent-soft);
-    border-color: transparent;
-}
-.reader
-    :is(
-        .tb-btn,
-        .tb-select,
-        .segmented-item,
-        .rail-btn,
-        .thumb-btn,
-        .ol-item,
-        .att-item,
-        .bookmark-toggle,
-        .jump-back,
-        .fb-input,
-        .tb-page input
-    ):focus-visible {
-    outline: 2px solid var(--rd-accent);
-    outline-offset: 1px;
-}
-/* 原生窗口里按钮用箭头光标，标题不可选中 */
-html[data-native="mac"]
-    .reader
-    :is(
-        .tb-title,
-        .tb-btn,
-        .tb-select,
-        .segmented-item,
-        .rail-btn,
-        .thumb-btn,
-        .ol-item,
-        .att-item,
-        .bookmark-toggle,
-        .jump-back
-    ) {
-    cursor: default;
-}
-html[data-native="mac"] .reader .tb-title {
-    -webkit-user-select: none;
-    user-select: none;
-}
-
-/* 翻译进度（有时不在 .reader 里）：已完成退为浅蓝，当前阶段最醒目 */
 .task-progress .tp-title {
     text-wrap: balance;
 }
@@ -979,103 +155,29 @@ html[data-native="mac"] .reader .tb-title {
 }
 .task-progress .stage-stepper li.done {
     color: var(--ink-2);
-    border-color: color-mix(in srgb, var(--rd-accent) 40%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .task-progress .stage-stepper li.on {
     color: var(--ink);
-    border-color: var(--rd-accent);
+    border-color: var(--accent);
 }
 .task-progress .tp-bar {
     height: 6px;
     border-radius: 3px;
-    background: var(--rd-fill-2);
+    background: var(--fill-2);
 }
 /* 权重只比基础规则高一点，失败等状态类仍能改颜色 */
 body :where(.task-progress) .tp-bar i {
-    background: var(--rd-accent);
+    background: var(--accent);
     border-radius: inherit;
 }
 .task-progress .tp-details {
-    border-color: var(--rd-hair);
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+    border-color: var(--hairline);
+    box-shadow: var(--lift-1);
 }
-
-/* 导读 */
-.guide .guide-title {
-    text-wrap: balance;
-}
-.guide .guide-card {
-    border-color: var(--rd-hair);
-    border-radius: 12px;
-}
-.guide .guide-body {
-    text-autospace: normal;
-} /* 中英混排自动留间隙 */
-.guide
-    .guide-toc
-    :is(a, button):is(
-        [aria-current]:not([aria-current="false"]),
-        .on,
-        .active
-    ) {
-    color: var(--rd-accent-ink);
-}
-
-/* 字号只在桌面放大，窄窗口和手机沿用原值 */
 @media (min-width: 901px) {
     .task-progress .tp-title {
         margin-bottom: 28px;
         font-size: 26px;
-    }
-    .guide .guide-title {
-        font-size: 28px;
-    }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .reader
-        :is(
-            .tb-btn,
-            .tb-select,
-            .segmented-item,
-            .rail-btn,
-            .thumb-btn,
-            .ol-item,
-            .att-item,
-            .bookmark-toggle
-        ) {
-        transition:
-            background-color 0.14s ease-out,
-            color 0.14s ease-out;
-    }
-    .reader :is(.jump-back, .findbar) {
-        animation: reader-refine-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-    }
-    .reader .findbar {
-        --rd-from: -6px;
-    }
-}
-/* 用独立的 translate，不碰 .jump-back 自己用来居中的 transform */
-@keyframes reader-refine-in {
-    from {
-        opacity: 0;
-        translate: 0 var(--rd-from, 8px);
-    }
-}
-
-@media (prefers-contrast: more) {
-    .reader,
-    .task-progress,
-    .guide {
-        --rd-hair: var(--line-strong);
-        --rd-edge: 0 0 0 1px var(--line-strong);
-        --rd-fill: color-mix(in srgb, var(--ink) 12%, transparent);
-    }
-}
-@media (prefers-reduced-transparency: reduce) {
-    .reader :is(.jump-back, .findbar) {
-        background: var(--panel);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
     }
 }

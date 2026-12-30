@@ -18,16 +18,46 @@ const S1 = "arxiv:2501.19393";
 const STEP = "arxiv:2305.20050";
 const TREE = "arxiv:2305.10601";
 
-const cite = (page: number, quote: string, more: Partial<Cite> = {}): Cite => ({
+/** 一句引文，方括号圈出它替谁作证的那几个数 */
+const cite = (
+    page: number,
+    marked: string,
+    more: Partial<Cite> = {},
+): Cite => ({
     paper: SNELL,
     page,
-    quote,
+    quote: marked.replace(/[[\]]/g, ""),
     found: true,
     numbers: true,
+    said: [...marked.matchAll(/\[(.+?)\]/g)].map(([, text]) => ({
+        text,
+        written: text,
+        why: "",
+    })),
     ...more,
 });
 const LONG =
     "Scaling LLM test-time compute optimally can be more effective than scaling model parameters";
+type Said = Cite["said"][number];
+/** 引文在，数却和它对不上：哪个数，怎样对不上，引文里写的是什么 */
+const loose = (
+    page: number,
+    quote: string,
+    ...said: [text: string, why: Said["why"], written?: string][]
+) =>
+    cite(page, quote, {
+        numbers: false,
+        said: said.map(([text, why, written = ""]) => ({ text, written, why })),
+    });
+/** 没在原文里找到；quote 是助手自己写的那句，也可能没写 */
+const lost = (quote = ""): Cite => ({
+    paper: quote && SNELL,
+    page: null,
+    quote,
+    found: false,
+    numbers: false,
+    said: [],
+});
 
 type Bar = Of<"bars">["items"][number];
 const bar = (label: string, value: number, more: Partial<Bar> = {}): Bar => ({
@@ -45,6 +75,7 @@ const bars = (more: Partial<Of<"bars">>): Of<"bars"> => ({
     better: "",
     items: [],
     note: "",
+    omitted: 0,
     ...more,
 });
 
@@ -63,6 +94,7 @@ const lines = (more: Partial<Of<"lines">>): Of<"lines"> => ({
     series: [],
     note: "",
     cite: null,
+    omitted: 0,
     ...more,
 });
 
@@ -107,6 +139,7 @@ const table = (more: Partial<Of<"table">>): Of<"table"> => ({
     columns: [],
     rows: [],
     note: "",
+    omitted: 0,
     ...more,
 });
 
@@ -202,7 +235,28 @@ export const SAMPLES: Samples = {
                 cites: [
                     cite(1, LONG, { numbers: false }),
                     cite(7, "the easy questions benefit more from revisions"),
-                    cite(8, "from 44% to 63%"),
+                    cite(8, "from [44%] to [63%]"),
+                ],
+            },
+        },
+        {
+            what: "句中的页码标签，中英文各一段",
+            block: {
+                type: "prose",
+                text:
+                    "这套方法在 56.0% 的题上拿到奖牌，最强的对照是 37.8%。[1]它还多花了一半的调用费用，每道题的时限两边相同。[2]作者自己提醒，有些题目可能已经出现在训练语料里 [3]，所以分数要打折扣看。难题上差距更大吗？[4]论文没有分开报告。\n\n" +
+                    "The method wins a medal on 56.0% of the tasks; the strongest baseline reaches 37.8%. [1] It also spends half as much again on model calls [2], while the time limit is the same for both. The authors warn that some of the competitions may already be in the training data. [3][4]",
+                cites: [
+                    cite(8, "[56.0%] of tasks"),
+                    cite(9, "1.5x the API cost", { paper: VOTE }),
+                    cite(12, "may appear in pre-training corpora", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
+                    cite(13, "results by difficulty", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
                 ],
             },
         },
@@ -223,6 +277,40 @@ export const SAMPLES: Samples = {
             },
         },
         {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: {
+                type: "prose",
+                text:
+                    "用全部预算时准确率到 71.2%[1]，省下的算力超过 4 倍[2]。" +
+                    "换成更小的验证器，准确率降到 68.7%[3]，推理却快了 8.0 倍[4]。" +
+                    "作者说训练代码会在年底公开[5]。另一组实验里，三种难度的提升差不多[6]。" +
+                    "两处合起来才写全：训练 128.2 小时，多用 1.07% 的显存[7][8]。",
+                cites: [
+                    cite(9, "reaches [71.2%] accuracy on MATH-500"),
+                    cite(2, "using more than 4× less compute", {
+                        said: [{ text: "4 倍", written: "4×", why: "" }],
+                    }),
+                    loose(11, "a smaller verifier performs almost as well", [
+                        "68.7%",
+                        "absent",
+                    ]),
+                    loose(
+                        12,
+                        "it processes 512 tokens per batch, a gain of 8.0% over 18.0%",
+                        ["8.0 倍", "unit", "8.0%"],
+                    ),
+                    lost("The training code will be released by the year end."),
+                    lost(),
+                    cite(4, "[1.07%] more memory"),
+                    cite(6, "It takes 128.2 GPU hours.", {
+                        said: [
+                            { text: "128.2 小时", written: "128.2", why: "" },
+                        ],
+                    }),
+                ],
+            },
+        },
+        {
             what: "缺：角标没有对应出处、公式写错、夹带 HTML",
             block: {
                 type: "prose",
@@ -239,6 +327,7 @@ export const SAMPLES: Samples = {
             what: "平常：三个数字，都有对照",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "",
                 items: [
                     {
@@ -246,17 +335,17 @@ export const SAMPLES: Samples = {
                         label: "同等准确率下省下的算力",
                         unit: "",
                         note: "相对每题固定采样 64 次",
-                        cite: cite(2, "using more than 4× less compute"),
+                        cite: cite(2, "using more than [4×] less compute"),
                     },
                     {
                         value: "71.2",
                         label: "MATH-500 准确率",
                         unit: "%",
                         note: "同一模型直接回答时为 44.0%",
-                        cite: cite(9, "reaches 71.2% accuracy on MATH-500"),
+                        cite: cite(9, "reaches [71.2%] accuracy on MATH-500"),
                     },
                     {
-                        value: "1,000",
+                        value: "1000",
                         label: "训练样本",
                         unit: "条",
                         note: "",
@@ -269,6 +358,7 @@ export const SAMPLES: Samples = {
             what: "只有一个数字",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "推理快了一倍多，质量没掉",
                 items: [
                     {
@@ -276,7 +366,138 @@ export const SAMPLES: Samples = {
                         label: "推理提速",
                         unit: "",
                         note: "相对自回归解码，batch=1，A100",
-                        cite: cite(5, "a 2.3× speedup over autoregressive"),
+                        cite: cite(5, "a [2.3×] speedup over autoregressive"),
+                    },
+                ],
+            },
+        },
+        {
+            what: "四个数字，单位长短不一",
+            block: {
+                type: "stats",
+                omitted: 0,
+                title: "",
+                items: [
+                    {
+                        value: "35",
+                        label: "够用的画面词元",
+                        unit: "%",
+                        note: "用全部词元时平均分相同",
+                        cite: cite(
+                            1,
+                            "[35%] of the tokens match the full-token baseline",
+                        ),
+                    },
+                    {
+                        value: "+4.4",
+                        label: "平均分提升",
+                        unit: "个百分点",
+                        note: "对照同一模型直接抽帧",
+                        cite: cite(6, "improves the average by [4.4] points"),
+                    },
+                    {
+                        value: "1000",
+                        label: "每题最多思考",
+                        unit: "词元",
+                        note: "超过就截断，直接要答案",
+                        cite: null,
+                    },
+                    {
+                        value: "2.1",
+                        label: "端到端提速",
+                        unit: "×",
+                        note: "A100 单卡，64 帧输入",
+                        cite: cite(8, "a [2.1x] end-to-end speedup"),
+                    },
+                ],
+            },
+        },
+        {
+            what: "五个数字",
+            block: {
+                type: "stats",
+                omitted: 0,
+                title: "",
+                items: [
+                    {
+                        value: "56.0",
+                        label: "拿奖牌比例",
+                        unit: "%",
+                        note: "最强基线为 37.8%",
+                        cite: null,
+                    },
+                    {
+                        value: "60.5",
+                        label: "调用费用更高",
+                        unit: "美元",
+                        note: "最强基线 39.0",
+                        cite: null,
+                    },
+                    {
+                        value: "24",
+                        label: "每个任务限时",
+                        unit: "小时",
+                        note: "两边相同",
+                        cite: null,
+                    },
+                    {
+                        value: "75",
+                        label: "评测任务",
+                        unit: "个",
+                        note: "来自公开竞赛",
+                        cite: null,
+                    },
+                    {
+                        value: "3",
+                        label: "重复次数",
+                        unit: "次",
+                        note: "取平均",
+                        cite: null,
+                    },
+                ],
+            },
+        },
+        {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: {
+                type: "stats",
+                omitted: 0,
+                title: "",
+                items: [
+                    {
+                        value: "71.2",
+                        label: "MATH-500 准确率",
+                        unit: "%",
+                        note: "同一模型直接回答时为 44.0%",
+                        cite: cite(9, "reaches [71.2%] accuracy on MATH-500"),
+                    },
+                    {
+                        value: "212",
+                        label: "每题延迟",
+                        unit: "ms",
+                        note: "单卡，不分批",
+                        cite: loose(12, "latency grows with the budget", [
+                            "212 ms",
+                            "page",
+                        ]),
+                    },
+                    {
+                        value: "8.0",
+                        label: "批量推理提速",
+                        unit: "倍",
+                        note: "相对逐条推理",
+                        cite: loose(12, "batching yields a gain of 8.0%", [
+                            "8.0 倍",
+                            "unit",
+                            "8.0%",
+                        ]),
+                    },
+                    {
+                        value: "38",
+                        label: "显存",
+                        unit: "GB",
+                        note: "推理时的峰值",
+                        cite: lost("Peak memory is 38 GB."),
                     },
                 ],
             },
@@ -286,6 +507,7 @@ export const SAMPLES: Samples = {
             block: {
                 type: "stats",
                 title: "这一版模型的账本",
+                omitted: 2,
                 items: [
                     ["1,048,576", "上下文长度", "词元", "上一版为 131,072"],
                     [
@@ -328,12 +550,12 @@ export const SAMPLES: Samples = {
                 better: "higher",
                 note: "MATH-500，同样 64 次采样的预算。",
                 items: [
-                    bar("直接回答", 44, { cite: cite(9, "44.0% without") }),
-                    bar("多数投票", 55.5, { cite: cite(9, "voting 55.5%") }),
-                    bar("平均分配", 59.2, { cite: cite(9, "uniform 59.2%") }),
+                    bar("直接回答", 44, { cite: cite(9, "[44.0%] without") }),
+                    bar("多数投票", 55.5, { cite: cite(9, "voting [55.5%]") }),
+                    bar("平均分配", 59.2, { cite: cite(9, "uniform [59.2%]") }),
                     bar("按难度分配", 71.2, {
                         highlight: true,
-                        cite: cite(10, "reaches 71.2%"),
+                        cite: cite(10, "reaches [71.2%]"),
                     }),
                 ],
             }),
@@ -345,22 +567,45 @@ export const SAMPLES: Samples = {
                 unit: "ms",
                 better: "lower",
                 items: [
-                    bar("全精度", 41.3, { group: "7B", cite: cite(4, "41.3") }),
-                    bar("8 比特", 27, { group: "7B", cite: cite(4, "27.0") }),
+                    bar("全精度", 41.3, {
+                        group: "7B",
+                        cite: cite(4, "[41.3]"),
+                    }),
+                    bar("8 比特", 27, { group: "7B", cite: cite(4, "[27.0]") }),
                     bar("4 比特", 18.6, {
                         group: "7B",
                         highlight: true,
-                        cite: cite(5, "18.6"),
+                        cite: cite(5, "[18.6]"),
                     }),
                     bar("全精度", 212.4, {
                         group: "70B",
-                        cite: cite(5, "212.4"),
+                        cite: cite(5, "[212.4]"),
                     }),
                     bar("8 比特", 131.9, { group: "70B" }),
                     bar("4 比特", 88.1, {
                         group: "70B",
                         highlight: true,
-                        cite: cite(6, "88.1"),
+                        cite: cite(6, "[88.1]"),
+                    }),
+                ],
+            }),
+        },
+        {
+            what: "几篇论文各引各的，每处都写名字",
+            block: bars({
+                title: "同一套竞赛题上，三种做法差不到三个百分点",
+                unit: "%",
+                better: "higher",
+                items: [
+                    bar("按难度分配算力", 57.8, {
+                        highlight: true,
+                        cite: cite(9, "[57.8%]"),
+                    }),
+                    bar("强行多想一会儿", 56.7, {
+                        cite: cite(4, "[56.7%]", { paper: S1 }),
+                    }),
+                    bar("逐步打分", 55.1, {
+                        cite: cite(6, "[55.1%]", { paper: STEP }),
                     }),
                 ],
             }),
@@ -375,7 +620,14 @@ export const SAMPLES: Samples = {
                     bar("去掉检索", -8.4),
                     bar("去掉过程验证器", -5.1),
                     bar("去掉自我修订", -1.3),
-                    bar("去掉重排", 0.6, { highlight: true }),
+                    bar("去掉重排", 0.6, {
+                        highlight: true,
+                        cite: loose(
+                            9,
+                            "removing the reranker changes accuracy by −0.6%",
+                            ["0.6%", "sign", "−0.6%"],
+                        ),
+                    }),
                 ],
             }),
         },
@@ -400,11 +652,44 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: bars({
+                title: "学生模型和教师只差 0.3",
+                unit: "FID",
+                better: "lower",
+                note: "同样的采样步数。",
+                items: [
+                    bar("教师", 4.3, { cite: cite(6, "Teacher [4.3] 61.2") }),
+                    bar("学生", 4.6, {
+                        highlight: true,
+                        cite: cite(6, "Student (ours) [4.6] 60.9"),
+                    }),
+                    bar("更小的学生", 5.8, {
+                        cite: loose(7, "Student-S is the smallest variant", [
+                            "5.8",
+                            "page",
+                        ]),
+                    }),
+                    bar("去掉蒸馏", 7.9, {
+                        cite: loose(6, "Baseline (no KD) 7.9 55.0", [
+                            "7.9",
+                            "row",
+                            "7.9",
+                        ]),
+                    }),
+                    bar("前人的做法", 9.1, {
+                        cite: lost("Prior work reaches 9.1."),
+                    }),
+                ],
+            }),
+        },
+        {
             what: "二十四根，全部相等的一组",
             block: bars({
-                title: "二十四个子任务里，十六个超过了八成",
+                title: "只有五个子任务超过了八成",
                 unit: "%",
                 better: "higher",
+                omitted: 6,
                 items: Array.from({ length: 24 }, (_, i) =>
                     bar(`子任务 ${i + 1}`, i < 3 ? 90 : 90 - i * 2.35),
                 ),
@@ -481,9 +766,45 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "四条线互相交叉，没有突出的一条",
+            block: lines({
+                title: "哪种做法最好，要看肯花多少算力",
+                x_label: "采样次数",
+                y_label: "准确率 (%)",
+                x_scale: "log",
+                series: [
+                    line("多数投票", [
+                        [1, 44],
+                        [4, 50],
+                        [16, 54],
+                        [64, 55.5],
+                    ]),
+                    line("验证器挑选", [
+                        [1, 43],
+                        [4, 52.5],
+                        [16, 59],
+                        [64, 63],
+                    ]),
+                    line("自我修订", [
+                        [1, 48],
+                        [4, 54],
+                        [16, 53],
+                        [64, 51],
+                    ]),
+                    line("树搜索", [
+                        [1, 36],
+                        [4, 47],
+                        [16, 58],
+                        [64, 67],
+                    ]),
+                ],
+            }),
+        },
+        {
             what: "极端：六条线缠在一起，名字很长，六十个点",
             block: lines({
                 title: "六种学习率调度最后收敛到差不多的损失",
+                omitted: 3,
                 x_label: "训练步数",
                 y_label: "损失",
                 series: [
@@ -551,6 +872,7 @@ export const SAMPLES: Samples = {
             what: "平常：代价与效果，方向明确",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "按难度分配用四分之一的算力拿到同样的准确率",
                 x_label: "每题成本 (美元)",
                 y_label: "准确率 (%)",
@@ -574,6 +896,7 @@ export const SAMPLES: Samples = {
             what: "方向说不清时不画边界，点大小不同",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "层数越深，头的专门化程度越高",
                 x_label: "层",
                 y_label: "专门化指数",
@@ -596,7 +919,8 @@ export const SAMPLES: Samples = {
             what: "极端：六十个点挤在一起",
             block: {
                 type: "scatter",
-                title: "六十个检查点里，只有七个值得留",
+                omitted: 12,
+                title: "六十个检查点里，十个没有被别的全面超过",
                 x_label: "推理延迟 (ms)",
                 y_label: "得分",
                 x_scale: "linear",
@@ -614,6 +938,7 @@ export const SAMPLES: Samples = {
             what: "缺：两个点重合，坐标有负数",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "两个点落在同一处",
                 x_label: "偏差",
                 y_label: "方差",
@@ -722,11 +1047,25 @@ export const SAMPLES: Samples = {
                         mark("yes", "1000 条样本"),
                     ]),
                     row("准确率", [
-                        "55.5%",
-                        cell("71.2%", { cite: cite(9, "71.2%") }),
-                        "57.0%",
+                        cell("55.5%", {
+                            cite: cite(9, "voting [55.5%]", { paper: VOTE }),
+                        }),
+                        cell("71.2%", { cite: cite(9, "[71.2%]") }),
+                        cell("57.0%", {
+                            cite: cite(7, "[57.0%] on AIME24", { paper: S1 }),
+                        }),
                     ]),
-                    row("每题延迟", ["3.1 s", "2.4 s", "9.8 s"]),
+                    row("每题延迟", [
+                        cell("3.1 s", {
+                            cite: cite(9, "[3.1 s] per problem", {
+                                paper: VOTE,
+                            }),
+                        }),
+                        cell("2.4 s", { cite: cite(10, "[2.4 s]") }),
+                        cell("9.8 s", {
+                            cite: cite(8, "[9.8 s]", { paper: S1 }),
+                        }),
+                    ]),
                     row("适合的题", ["答案能直接比对的", "难度差别大的", ""]),
                 ],
             }),
@@ -750,9 +1089,79 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: table({
+                title: "学生模型省了一半时间，质量只差一点",
+                columns: [
+                    column("FID"),
+                    column("延迟 (ms)"),
+                    column("怎样训练"),
+                ],
+                rows: [
+                    row("教师", [
+                        cell("4.3", { cite: cite(6, "Teacher [4.3] 212") }),
+                        cell("212", { cite: cite(6, "Teacher 4.3 [212]") }),
+                        "在公开数据上从头训练",
+                    ]),
+                    row("学生", [
+                        cell("4.6", { cite: cite(6, "Student [4.6] 96") }),
+                        cell("96", {
+                            cite: loose(6, "Teacher 4.3 212", ["96", "page"]),
+                        }),
+                        cell("教师蒸馏 128.2 小时，不用标注", {
+                            cite: loose(4, "distilled from the teacher", [
+                                "128.2 小时",
+                                "page",
+                            ]),
+                        }),
+                    ]),
+                    row("更小的学生", [
+                        cell("5.8", { cite: lost("Student-S 5.8") }),
+                        cell("41", {
+                            cite: cite(7, "Student-S runs at [41] ms"),
+                        }),
+                        cell("同样蒸馏，层数减半", { cite: lost() }),
+                    ]),
+                ],
+            }),
+        },
+        {
+            what: "数后面带着差值，有几格没做，页码长短不一",
+            block: table({
+                title: "去掉第一阶段掉分最多",
+                columns: ["8B 教师", "14B 教师", "8B 教师，写代码"].map(
+                    (name) => column(name, { align: "right" }),
+                ),
+                rows: [
+                    row(
+                        "完整流程（不含第三阶段）",
+                        [
+                            cell("79.3%", { cite: cite(14, "[79.3%]") }),
+                            cell("78.6%", { cite: cite(5, "[78.6%]") }),
+                            cell("91.2%", { cite: cite(6, "[91.2%]") }),
+                        ],
+                        true,
+                    ),
+                    row("去掉第一阶段（用原始教师）", [
+                        cell("71.5% (-7.8)", { cite: cite(5, "[71.5%]") }),
+                        cell("72.8% (-5.8)", { cite: cite(5, "[72.8%]") }),
+                        cell("87.5% (-3.7)", { cite: cite(6, "[87.5%]") }),
+                    ]),
+                    row("只留前半数据", [
+                        cell("78.5% → 75.4% (-3.1)", {
+                            cite: cite(13, "[78.5%] drops to [75.4%]"),
+                        }),
+                        "—",
+                        "—",
+                    ]),
+                ],
+            }),
+        },
+        {
             what: "极端：八列、长句",
             block: table({
                 title: "八个数据集各自在考什么",
+                omitted: 1,
                 columns: [
                     "MATH",
                     "GSM8K",
@@ -1044,6 +1453,7 @@ export const SAMPLES: Samples = {
             what: "平常：间隔不等，点得开论文",
             block: {
                 type: "timeline",
+                omitted: 0,
                 title: "从提示技巧到分配算力，用了两年半",
                 items: [
                     event("2022-01", "思维链", {
@@ -1073,6 +1483,7 @@ export const SAMPLES: Samples = {
             what: "缺：日期读不懂，没有说明，只有两件事",
             block: {
                 type: "timeline",
+                omitted: 0,
                 title: "只有两件事",
                 items: [
                     event("早期", "规则系统"),
@@ -1084,6 +1495,7 @@ export const SAMPLES: Samples = {
             what: "极端：十六件事，标题很长",
             block: {
                 type: "timeline",
+                omitted: 4,
                 title: "注意力机制十年",
                 items: Array.from({ length: 16 }, (_, i) =>
                     event(
@@ -1177,6 +1589,7 @@ export const SAMPLES: Samples = {
             what: "平常",
             block: {
                 type: "papers",
+                omitted: 2,
                 title: "接着读",
                 items: [
                     pick(
@@ -1192,6 +1605,7 @@ export const SAMPLES: Samples = {
             what: "没有标题，理由很长",
             block: {
                 type: "papers",
+                omitted: 0,
                 title: "",
                 items: [
                     pick(
@@ -1205,6 +1619,7 @@ export const SAMPLES: Samples = {
             what: "缺：论文信息没取到",
             block: {
                 type: "papers",
+                omitted: 0,
                 title: "接着读",
                 items: [pick("arxiv:0000.00000", "这篇的名片不在手边。")],
             },
@@ -1283,7 +1698,7 @@ export const SAMPLES: Samples = {
 
     equation: [
         {
-            what: "平常：四个符号",
+            what: "平常：三个符号",
             block: {
                 type: "equation",
                 title: "缩放律：有一部分损失怎么加算力都降不下去",

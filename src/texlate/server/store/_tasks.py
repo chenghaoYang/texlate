@@ -192,7 +192,7 @@ class TaskRepo(_Repo):
         row = self.conn.execute(
             "SELECT * FROM tasks WHERE cache_key = ? AND status IN"  # noqa: S608 -- 状态集为内部枚举字面量渲染，cache_key 仍走绑定
             f" ({_sql_str_list(_CACHE_KEY_HELD_STATUSES)})"
-            f"{_MOCK_RUN_EXCLUDE}"
+            f"{_MOCK_RUN_EXCLUDE} AND trashed_at IS NULL"
             " ORDER BY created_at DESC LIMIT 1",
             (cache_key,),
         ).fetchone()
@@ -201,11 +201,10 @@ class TaskRepo(_Repo):
     def find_needs_auth_by_cache_key(
         self, cache_key: str, *, tenant: str | None = None
     ) -> dict[str, Any] | None:
-        """查找同 ``cache_key`` 的 ``needs_auth`` 终态任务，供缺 key 重交复用。
+        """查找同 ``cache_key`` 的 ``needs_auth`` 终态任务，重新提交时接着用它。
 
         ``needs_auth`` 不在 ``uq_tasks_cachekey_active`` 谓词内（不占唯一
-        槽），同键重复提交不产生 IntegrityError——建行侧必须显式查本函数
-        才能 200 收编到既有缺 key 行（用户补 key 走该行的 retry 通道）。
+        槽），同键重复提交不产生 IntegrityError——建行侧必须显式查本函数。
         """
         row = self.conn.execute(
             "SELECT * FROM tasks WHERE cache_key = ? AND status = 'needs_auth'"
@@ -214,6 +213,18 @@ class TaskRepo(_Repo):
             (cache_key, tenant, tenant),
         ).fetchone()
         return dict(row) if row else None
+
+    def never_run(
+        self, *, tenant: str, kind: str, arxiv_id: str | None, target_lang: str
+    ) -> list[dict[str, Any]]:
+        """同一篇、同一种语言里，因为没有密钥而从没跑过的任务，新的在前。"""
+        rows = self.conn.execute(
+            "SELECT * FROM tasks WHERE status = 'needs_auth' AND auth_source = 'none'"
+            " AND trashed_at IS NULL AND tenant = ? AND kind = ? AND arxiv_id = ?"
+            " AND target_lang = ? ORDER BY created_at DESC",
+            (tenant, kind, arxiv_id, target_lang),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def find_reusable(
         self, cache_key: str, *, tenant: str | None = None
@@ -269,21 +280,30 @@ class TaskRepo(_Repo):
         return [str(r["id"]) for r in rows]
 
     def terminal_oldest_first(self) -> list[str]:
-        """终态按完成时间升序——retention 容量阶段 oldest-first 候选序。"""
+        """容量不够时的淘汰顺序：先清「最近删除」里的，再按完成时间从旧到新。"""
         rows = self.conn.execute(
             f"SELECT id FROM tasks WHERE status IN {_TERMINAL_IN}"  # noqa: S608 -- 同上
-            " ORDER BY COALESCE(finished_at, updated_at), id",
+            " ORDER BY trashed_at IS NULL, COALESCE(finished_at, updated_at), id",
             _TERMINAL_ARGS,
         ).fetchall()
         return [str(r["id"]) for r in rows]
 
     def set_trashed(self, tenant: str, task_ids: list[str], *, trashed: bool) -> None:
-        """移到「最近删除」或放回论文库，产物与记录都不动。"""
+        """移到「最近删除」或放回论文库，产物与记录都不动。
+
+        译到一半的论文删掉后不再占着查重的位置，之后重新提交同一篇会另建任务，
+        不会接到这个已删除的任务上。
+        """
         now = time.time() if trashed else None
         with self._tx() as conn:
             conn.executemany(
                 "UPDATE tasks SET trashed_at = ? WHERE tenant = ? AND id = ?",
                 [(now, tenant, task_id) for task_id in task_ids],
+            )
+            conn.execute(
+                "UPDATE tasks SET cache_key = NULL WHERE tenant = ?"
+                " AND trashed_at IS NOT NULL AND status = 'interrupted'",
+                (tenant,),
             )
 
     def expired_trash(self, cutoff: float) -> list[str]:
@@ -326,17 +346,21 @@ class TaskRepo(_Repo):
         """
         return self.delete_task_guard(task_id, blocked=frozenset())
 
-    def delete_task_guard(self, task_id: str, *, blocked: frozenset[str]) -> bool:
-        """条件删除：status ∈ blocked 或行不存在 → False 不删；否则删行返 True。"""
+    def delete_task_guard(
+        self, task_id: str, *, blocked: frozenset[str], trashed: bool = False
+    ) -> bool:
+        """条件删除，返回是否真的删了。
+
+        status ∈ blocked 的不删；``trashed`` 为真时只删已经在「最近删除」里的，刚被放回
+        论文库的留下。
+        """
+        sql, args = "DELETE FROM tasks WHERE id = ?", [task_id]
         if blocked:
-            qmarks = _qmarks(blocked)
-            cur = self.conn.execute(
-                f"DELETE FROM tasks WHERE id = ? AND status NOT IN ({qmarks})",  # noqa: S608 -- '?' 占位符拼接，值全走绑定参数
-                (task_id, *blocked),
-            )
-        else:
-            cur = self.conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
-        return cur.rowcount > 0
+            sql += f" AND status NOT IN ({_qmarks(blocked)})"
+            args += blocked
+        if trashed:
+            sql += " AND trashed_at IS NOT NULL"
+        return self.conn.execute(sql, args).rowcount > 0
 
     # ------------------------------------------------------------ 状态迁移
 
@@ -395,7 +419,8 @@ class TaskRepo(_Repo):
                 fields["finished_at"] = time.time()
                 fields["stage"] = None
             if to == "queued":
-                # 重入队：清 worker 认领标记与 stage
+                # 重入队：清 worker 认领标记与 stage；删掉的论文重新开始译，就回到论文库
+                fields["trashed_at"] = None
                 fields["worker_id"] = None
                 fields["stage"] = None
                 fields["error_json"] = None

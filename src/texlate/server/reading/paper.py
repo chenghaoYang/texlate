@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import json
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.core.fs import read_saved
 from texlate.server._common import published_input_root
 from texlate.server.reading.environments import EnvSpec, read_environments
-from texlate.server.reading.figures import SourceFigure, find_drawn, find_figures
+from texlate.server.reading.figures import (
+    SourceFigure,
+    adopt_boxes,
+    find_drawn,
+    find_figures,
+)
 from texlate.server.reading.fragments import is_citation, understands
 from texlate.server.reading.inline import InlineReader
+from texlate.server.reading.limits import time_limit
 from texlate.server.reading.macros import Macro, read_macros
 from texlate.server.reading.outline import Outline, read_outline
 from texlate.server.reading.references import cites_in_text
@@ -20,6 +27,7 @@ from texlate.server.reading.source import PaperSource, load_source
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
 #: 这些译块组成正文；图注与表格文字随浮动体走，不参与定位。
@@ -61,6 +69,10 @@ class Paper:
             cites_in_text(self.source),
         )
 
+    def limit(self) -> AbstractContextManager[None]:
+        """接着读这篇论文时的时限，见 ``limits``。"""
+        return time_limit((self.source.root, self.source.main))
+
     @property
     def figures(self) -> list[SourceFigure]:
         """插图。找图比读文字慢得多，用到时才找。"""
@@ -80,6 +92,12 @@ class Paper:
         first = bisect_left(self.chunks, start, key=_chunk_start)
         last = bisect_left(self.chunks, end, key=_chunk_start)
         return self.chunks[first:last]
+
+    def chunk_at(self, pos: int) -> PlacedChunk | None:
+        """盖住 ``pos`` 的译块。"""
+        index = bisect_right(self.chunks, pos, key=_chunk_start) - 1
+        found = self.chunks[index] if index >= 0 else None
+        return found if found and pos < found.end else None
 
     def body_before(self, pos: int) -> int | None:
         """``pos`` 之前最近一个正文译块的序号。"""
@@ -106,24 +124,36 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     source = load_source(base, main)
     if source is None:
         return None
-    outline = read_outline(source)
-    macros = _macros(source)
+    environments = read_environments(f"{source.packages}\n{source.view}")
+    outline = read_outline(source, environments)
+    adopt_boxes(source.view, outline, environments)
     chunks = [
-        PlacedChunk(seq, kind, *at)
+        PlacedChunk(seq, kind, *_without_blank_lines(source, *at))
         for seq, file, start, end, kind in spans
         if (at := source.span(file, start, end))
     ]
     chunks.sort(key=_chunk_start)
+    counted = {f"the{name}" for name in outline.counts}
     return Paper(
         source=source,
         outline=outline,
-        macros=macros,
-        environments=read_environments(f"{source.packages}\n{source.view}"),
+        macros={n: m for n, m in own_macros(source).items() if n not in counted},
+        environments=environments,
         chunks=chunks,
     )
 
 
-def _macros(source: PaperSource) -> dict[str, Macro]:
+def _without_blank_lines(source: PaperSource, start: int, end: int) -> tuple[int, int]:
+    """译块的区间，不含末尾的空行。
+
+    段落里有要展开的自定义命令时，译块会把后面的空行也带上，照原样用，前后两段就分不开。
+    """
+    text = source.shown[start:end]
+    kept = len(text.rstrip())
+    return start, start + kept if text.count("\n", kept) > 1 else end
+
+
+def own_macros(source: PaperSource) -> dict[str, Macro]:
     r"""论文自己的命令。
 
     宏包里只取能直接替换、又不与通用命令同名的，版式命令不算；把 ``\cite`` 改成
@@ -155,7 +185,8 @@ def reading_order(
     base: Path, main: str, rows: Iterable[dict[str, Any]]
 ) -> dict[int, int]:
     """译块序号 → 它在正文里的位置；没有 LaTeX 源码时为空，未被主文件引用的译块不在其中。"""
-    source = load_source(base, main)
+    with time_limit((base.resolve(), main)):
+        source = load_source(base, main)
     if source is None:
         return {}
     return {
@@ -165,22 +196,37 @@ def reading_order(
     }
 
 
+def has_source(folder: Path, row: dict[str, Any]) -> bool:
+    """有没有 LaTeX 源码，也就是能不能重排。"""
+    return bool(row.get("main_tex")) and _source_dir(folder, row).is_dir()
+
+
+def _source_dir(folder: Path, row: dict[str, Any]) -> Path:
+    return published_input_root(folder, row) / "base"
+
+
 def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None:
-    """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``。
+    """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``，读不完时抛 ``TooComplexError``。
 
     ``base/`` 随重新取译整体换目录，译块位置也随之改变，两者一起作缓存键即可。
     """
-    base = published_input_root(folder, row) / "base"
-    main = str(row.get("main_tex") or "")
-    return _parse(base, main, spans) if main and base.is_dir() else None
+    if not has_source(folder, row):
+        return None
+    base, main = _source_dir(folder, row).resolve(), str(row["main_tex"])
+    with time_limit((base, main)):
+        return _parse(base, main, spans)
 
 
 def read_translations(path: Path | None) -> dict[int, dict[str, Any]]:
-    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。"""
-    if path is None:
+    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。
+
+    一时读不出来抛 ``UnreadableError``，免得把没有译文的样子当真存下来。
+    """
+    text = read_saved(path, "译文") if path else None
+    if text is None:
         return {}
     try:
-        chunks = json.loads(path.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
+        chunks = json.loads(text).get("chunks", [])
+    except (ValueError, AttributeError):
         return {}
     return {c["seq"]: c for c in chunks if isinstance(c, dict) and "seq" in c}

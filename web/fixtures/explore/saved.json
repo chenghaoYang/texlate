@@ -6,6 +6,9 @@
             "task_id": "",
             "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
             "title_zh": "重新审视 R1-Zero 式训练",
+            "nick": "Dr. GRPO",
+            "short": "Dr. GRPO",
+            "short_zh": "Dr. GRPO",
             "authors": [
                 "Zichen Liu",
                 "Coauthor One"
@@ -48,6 +51,9 @@
             "task_id": "",
             "title": "Let's Verify Step by Step",
             "title_zh": "让我们逐步验证",
+            "nick": "",
+            "short": "Let's Verify Step by Step",
+            "short_zh": "让我们逐步验证",
             "authors": [
                 "Hunter Lightman"
             ],

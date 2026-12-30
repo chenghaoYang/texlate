@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import combinations, product
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title
+from texlate.server.explore.excerpt import mention, naming, tight
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.schemas.explore import AtlasGap, PaperCard
 
@@ -35,7 +35,7 @@ _SETTINGS: Final = frozenset(
     }
 )
 #: 各方向都会提到的侧面，不算一种做法
-_ASIDES: Final = frozenset({"cost-quality", "efficient-inference", "loss-design"})
+ASIDES: Final = frozenset({"cost-quality", "efficient-inference", "loss-design"})
 
 MOST_GAPS: Final = 3
 #: 一座岛至多出现在两处空白里
@@ -45,31 +45,24 @@ _SHARED: Final = 3
 #: 主题在论文里的分量至少是最重那个的一半，才算这篇论文的主题
 _CENTRAL: Final = 0.5
 _REPRESENTATIVES: Final = 2
-_NAME: Final = 20
 
 _TEXT: Final = {
     "zh": {
         "refs": "两边都引用了{names}",
-        "topic": "《{a}》和《{b}》都谈到{topic}",
+        "topic": "{a}和{b}都谈到{topic}",
         "absent": "但库里没有一篇的题目、关键词或摘要同时谈到{x}和{y}，两边也没有互相引用。",
-        "question": "《{a}》的{x}，能不能用到《{b}》研究的{y}上？"
+        "question": "{a}的{x}，能不能用到{b}研究的{y}上？"
         "两篇的方法和实验里，哪些支持这样做，哪些是障碍？",
-        "many": "《{}》《{}》等 {n} 篇",
-        "pair": "《{}》和《{}》",
-        "one": "《{}》",
         "joint": "，",
     },
     "en": {
         "refs": "Both sides cite {names}",
-        "topic": "“{a}” and “{b}” both deal with {topic}",
+        "topic": "{a} and {b} both deal with {topic}",
         "absent": "yet no paper here covers both {x} and {y} in its title, keywords or"
         " abstract, and neither side cites the other.",
-        "question": "Could the {x} in “{a}” work for the {y} studied in “{b}”?"
+        "question": "Could the {x} in {a} work for the {y} studied in {b}?"
         " What in their methods and experiments supports it, and what stands in the"
         " way?",
-        "many": "“{}”, “{}” and others ({n} in all)",
-        "pair": "“{}” and “{}”",
-        "one": "“{}”",
         "joint": ", ",
     },
 }
@@ -135,7 +128,7 @@ class _Finder:
         return {
             tid: weight / top
             for tid, weight in specific.items()
-            if weight >= _CENTRAL * top and tid not in _ASIDES
+            if weight >= _CENTRAL * top and tid not in ASIDES
         }
 
     def between(
@@ -182,7 +175,7 @@ class _Finder:
         both = {
             tid: min(mine[tid], others[tid])
             for tid in mine.keys() & others.keys()
-            if not TOPICS[tid].broad and tid not in _ASIDES
+            if not TOPICS[tid].broad and tid not in ASIDES
         }
         return min(both, key=lambda tid: (-both[tid], tid), default="")
 
@@ -211,12 +204,12 @@ class _Finder:
         papers = self.corpus.papers
         x, y = TOPICS[bridge.technique], TOPICS[bridge.scene]
         names = {
-            "a": short_title(papers[bridge.means].card, self.lang, _NAME),
-            "b": short_title(papers[bridge.setting].card, self.lang, _NAME),
+            "a": mention(papers[bridge.means].card, self.lang),
+            "b": mention(papers[bridge.setting].card, self.lang),
             "x": x.name(self.lang),
             "y": y.name(self.lang),
         }
-        facts = [words["refs"].format(names=self._titles(refs))]
+        facts = [words["refs"].format(names=naming(refs, self.lang))]
         if bridge.common:
             topic = TOPICS[bridge.common].name(self.lang)
             facts.append(words["topic"].format(topic=topic, **names))
@@ -227,19 +220,12 @@ class _Finder:
             title=f"{names['x']} × {names['y']}",
             text=words["joint"].join(facts),
             clusters=[near.id, far.id],
-            question=words["question"].format(**names),
+            question=tight(words["question"].format(**names)),
             papers=[
                 *self._representatives(near, bridge.means, bridge.technique),
                 *self._representatives(far, bridge.setting, bridge.scene),
             ],
         )
-
-    def _titles(self, refs: list[PaperCard]) -> str:
-        words = _TEXT[self.lang]
-        shown = [short_title(ref, self.lang, _NAME) for ref in refs[:2]]
-        if len(refs) > len(shown):
-            return words["many"].format(*shown, n=len(refs))
-        return words["pair" if len(shown) > 1 else "one"].format(*shown)
 
     def _representatives(self, island: Island, lead: str, topic: str) -> list[str]:
         """问题里点名的那篇在前，再加同一座岛上最相关的一篇。"""
@@ -252,4 +238,4 @@ class _Finder:
         return [lead, *others][:_REPRESENTATIVES]
 
 
-__all__ = ["MOST_GAPS", "gaps"]
+__all__ = ["ASIDES", "MOST_GAPS", "gaps"]

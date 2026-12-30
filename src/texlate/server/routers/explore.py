@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import asyncio
+from typing import TYPE_CHECKING
 
 from fastapi import Request  # noqa: TC002
 
 from texlate.server.explore.cache import Cache
+from texlate.server.explore.charts import Charts
+from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, profile_of
 from texlate.server.explore.sources import Sources, install
 from texlate.server.explore.storage import ExploreStore
+from texlate.server.explore.today import TodayService
 from texlate.server.http import _api_error
-from texlate.server.schemas.explore import (
+from texlate.server.schemas.explore import (  # noqa: TC001 -- FastAPI 注册端点时需要
     FeedbackRequest,
-    Job,
     PaperDetail,
     Profile,
     ProfileAction,
@@ -45,32 +48,35 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
     install(sources)
     app.state.explore_sources = sources
-    _today(app, deps)
+    app.state.explore_charts = Charts(deps, sources)
+    today = TodayService(deps, sources)
+    papers = PaperService(deps, sources, today.shown)
+    app.state.explore_today, app.state.explore_papers = today, papers
+    _today(app, deps, today)
     _profile(app, deps)
-    _papers(app, deps)
+    _papers(app, deps, papers)
 
 
-def _today(app: FastAPI, deps: AppDeps) -> None:
+def _today(app: FastAPI, deps: AppDeps, service: TodayService) -> None:
     @app.get("/api/explore/today")
     async def explore_today(request: Request, date: str = "") -> TodayState:
-        """读取某天的今日刊，缺省为最近一期；不触发联网或模型。"""
-        require_local(deps, request)
-        del date
-        saved: dict[str, Any] = dict(deps.settings_store.load())
-        return TodayState(
-            edition=None,
-            dates=[],
-            consent=bool(saved["explore_daily"]),
-            agent=saved["explore_agent"],
-            job=Job(),
-        )
+        """读取某天的今日刊，缺省为最近一期；今天的还没排时在后台排好。"""
+        return await service.read(require_local(deps, request), date)
 
     @app.post("/api/explore/today")
     async def explore_build(request: Request, body: TodayAction) -> TodayState:
-        """后台编排新一期，立即返回当前状态。"""
-        require_local(deps, request)
-        del body
-        raise _api_error(503, "今日刊尚未就绪", "not_ready")
+        """重新编排今天的一期，或者允许、停止助手每天撰写；立即返回当前状态。"""
+        tenant = require_local(deps, request)
+        chosen = {"explore_daily": body.consent, "explore_agent": body.agent}
+        if updates := {name: x for name, x in chosen.items() if x is not None}:
+            await asyncio.to_thread(deps.settings_store.save, updates)
+        if body.consent is False:
+            return await service.read(tenant)
+        if body.mode == "local":
+            return await service.rebuild(tenant)
+        if not deps.settings_store.load()["explore_daily"]:
+            raise _api_error(409, "还没有允许助手撰写今日刊", "conflict")
+        return await service.write(tenant, again=body.consent is None)
 
 
 def _profile(app: FastAPI, deps: AppDeps) -> None:
@@ -93,29 +99,34 @@ def _profile(app: FastAPI, deps: AppDeps) -> None:
         return profile_of(corpus)
 
 
-def _papers(app: FastAPI, deps: AppDeps) -> None:
+def _papers(app: FastAPI, deps: AppDeps, service: PaperService) -> None:
     @app.post("/api/explore/feedback")
     async def explore_feedback(request: Request, body: FeedbackRequest) -> SavedPapers:
         """记录反馈并返回最新的稍后读列表。"""
-        require_local(deps, request)
-        del body
-        return SavedPapers(papers=[])
+        keys = [*([body.key] if body.key else []), *body.keys]
+        return await service.react(require_local(deps, request), keys, body.signal)
 
     @app.get("/api/explore/saved")
     async def explore_saved(request: Request) -> SavedPapers:
         """稍后读列表。"""
-        require_local(deps, request)
-        return SavedPapers(papers=[])
+        return await service.saved(require_local(deps, request))
 
     @app.get("/api/explore/paper/{key:path}")
     async def explore_paper(request: Request, key: str) -> PaperDetail:
-        """论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。"""
-        require_local(deps, request)
-        raise _api_error(404, f"没有找到论文 {key}", "not_found")
+        """论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键，库外的也可以。"""
+        return await service.detail(require_local(deps, request), key)
 
 
 async def aclose(app: FastAPI) -> None:
-    """停止后台编排；须在 ``store.close()`` 之前调用。"""
+    """停止后台编排、取资料与补全；须在 ``store.close()`` 之前调用。"""
+    services: list[TodayService | PaperService | Charts | None] = [
+        getattr(app.state, "explore_today", None),
+        getattr(app.state, "explore_papers", None),
+        getattr(app.state, "explore_charts", None),
+    ]
+    for service in services:
+        if service is not None:
+            await service.close()
     sources: Sources | None = getattr(app.state, "explore_sources", None)
     if sources is not None:
         await sources.close()

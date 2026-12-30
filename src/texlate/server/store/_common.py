@@ -173,6 +173,15 @@ CREATE TABLE IF NOT EXISTS kept_refs (
   PRIMARY KEY (task_id, ref_key)
 );
 
+-- 用户在 PDF 上标的高亮，一处一行；payload 的形状见 schemas.highlights.Highlight。
+CREATE TABLE IF NOT EXISTS highlights (
+  task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  id         TEXT NOT NULL,
+  payload    TEXT NOT NULL CHECK (length(payload) <= 262144),
+  created_at REAL NOT NULL,
+  PRIMARY KEY (task_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS paper_groups (
   id TEXT PRIMARY KEY,
   tenant TEXT NOT NULL,
@@ -196,11 +205,13 @@ CREATE TABLE IF NOT EXISTS paper_reads (
   marked_at REAL NOT NULL,
   PRIMARY KEY (tenant, paper_key)
 );
+-- 模型提炼的概述与关键词。original 是所依据原文的指纹，原文换了才失效。
 CREATE TABLE IF NOT EXISTS paper_insights (
   task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   rev INTEGER NOT NULL,
   summary TEXT NOT NULL,
-  keywords TEXT NOT NULL
+  keywords TEXT NOT NULL,
+  original TEXT NOT NULL DEFAULT ''
 );
 """
 

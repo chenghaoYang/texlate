@@ -12,13 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.nets import PH_RX
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    read_cmd_name,
-    ws_skip,
-    ws_skip_arg,
-)
+from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import (
     ACCENTS,
     AMOUNTS,
@@ -34,7 +29,8 @@ from texlate.server.reading.commands import (
     SYMBOLS,
 )
 from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
-from texlate.server.reading.mathrows import MATH_ENVS, clean, display
+from texlate.server.reading.limits import check
+from texlate.server.reading.mathrows import MATH_ENVS, NUMBERED, clean, display
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -76,6 +72,14 @@ _SETTING: Final = re.compile(
     r"|-?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|\\[A-Za-z@]+))\s*"
 )
 _SPECIAL: Final = re.compile(r"[\\{}$%~\n\t`'\[-]")
+#: 一句绘图命令里的分号，和可能藏着分号的花括号组。
+_STATEMENT: Final = re.compile(r"[;{]")
+_NODE: Final = re.compile(r"(?<![A-Za-z@])node(?![A-Za-z@])")
+_FORMULA: Final = re.compile(
+    rf"\\begin\s*\{{(?P<env>(?:{'|'.join(sorted(MATH_ENVS))})\*?)\}}(?P<body>.*?)"
+    r"\\end\s*\{(?P=env)\}",
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +124,7 @@ def parse(cur: Cursor, stop: str | None = None) -> list[Inline]:
     out: list[Inline] = []
     text = cur.text
     while match := _SPECIAL.search(text, cur.pos):
+        check()
         if match.start() > cur.pos:
             out.append(text[cur.pos : match.start()])
         cur.pos = match.start()
@@ -222,10 +227,15 @@ def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
 
 
 def _placeholder(cur: Cursor, key: str) -> Iterable[Inline]:
-    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。"""
-    raw = cur.known.ph.get(key, "")
+    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。
+
+    查不到的照样写出：或者论文里本来就这样写，或者是译文多出来的。
+    """
     if chunk := cur.known.chunks.get(key):
         return ({"type": "chunk", "seq": chunk.seq, "children": chunk.children},)
+    raw = cur.known.ph.get(key)
+    if raw is None:
+        return (key,)
     if key in cur.known.equations:
         return _equation(cur, raw.strip(), cur.known.equations[key])
     if key.startswith("[[URL"):
@@ -241,7 +251,22 @@ def _equation(cur: Cursor, raw: str, numbers: Sequence[str]) -> Iterable[Inline]
     if begin is None:  # \[…\] 与 $$…$$，两端各两个字符
         return (display("", raw[2:-2], cur.known.labels),)
     body = raw[begin.end() : raw.rfind("\\end")]
+    if begin[1] == "subequations":
+        return _grouped(cur, body, list(numbers))
     return (display(begin[1], body, cur.known.labels, numbers),)
+
+
+def _grouped(cur: Cursor, body: str, numbers: list[str]) -> Iterable[Inline]:
+    """``subequations`` 只管编号：里面的公式各排各的，公式之间的文字照常显示。"""
+    out: list[Inline] = []
+    pos = 0
+    for match in _FORMULA.finditer(body):
+        own = numbers if match["env"] in NUMBERED else []
+        block = display(match["env"], match["body"], cur.known.labels, own)
+        del own[: len(block["rows"])]
+        out += (*_inside(cur, body[pos : match.start()]), block)
+        pos = match.end()
+    return [*out, *_inside(cur, body[pos:])]
 
 
 def read_literal(text: str, at: int) -> tuple[tuple[Inline, ...], int]:
@@ -464,7 +489,8 @@ def _ensure_math(cur: Cursor, _name: str) -> Iterable[Inline]:
 
 def _ding(cur: Cursor, _name: str) -> Iterable[Inline]:
     code = "".join(_arguments(cur, 1))
-    return (DINGS.get(int(code), "•") if code.isdigit() else "•",)
+    known = re.fullmatch(r"\d{1,3}", code)
+    return (DINGS.get(int(code), "•") if known else "•",)
 
 
 def _environment(cur: Cursor, name: str) -> Iterable[Inline]:
@@ -488,14 +514,37 @@ def _environment(cur: Cursor, name: str) -> Iterable[Inline]:
     return (display(env, body, cur.known.labels),)
 
 
-def _drawing(cur: Cursor, _name: str) -> Iterable[Inline]:
-    """越过一句行内绘图：到分号为止，或整个花括号组。"""
+def _drawing(cur: Cursor, name: str) -> Iterable[Inline]:
+    r"""越过一句行内绘图：到分号为止，或整个花括号组。
+
+    给数字加底色、给编号画圈多半写成 ``\tikz`` 的结点，里面的字照常显示。
+    """
     _optional(cur)
-    at = ws_skip(cur.text, cur.pos)
-    group = match_brace(cur.text, at) if cur.text[at : at + 1] == "{" else None
-    end = cur.text.find(";", at)
-    cur.pos = group or (end + 1 if end >= 0 else len(cur.text))
-    return ()
+    start = ws_skip(cur.text, cur.pos)
+    cur.pos = match_brace(cur.text, start) or _statement_end(cur.text, start)
+    nodes = _node_texts(cur.text[start : cur.pos]) if name == "tikz" else ()
+    return [part for tex in nodes for part in _inside(cur, tex)]
+
+
+def _statement_end(text: str, pos: int) -> int:
+    """一句绘图命令到哪里为止；花括号里的分号不算。"""
+    while match := _STATEMENT.search(text, pos):
+        if match[0] == ";":
+            return match.end()
+        pos = match_brace(text, match.start()) or match.end()
+    return len(text)
+
+
+def _node_texts(tex: str) -> Iterable[str]:
+    """各个结点里的字；它前面可以有选项、名字和位置。"""
+    pos = 0
+    while match := _NODE.search(tex, pos):
+        pos = match.end()
+        while tex[pos : pos + 1] not in {"{", ";", ""}:
+            pos = match_bracket(tex, pos) or pos + 1
+        if end := match_brace(tex, pos):
+            yield tex[pos + 1 : end - 1]
+            pos = end
 
 
 def _unknown(cur: Cursor, name: str) -> Iterable[Inline]:

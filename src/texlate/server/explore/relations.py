@@ -5,15 +5,15 @@
 
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import combinations
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.corpus import REFERENCES
-from texlate.server.explore.excerpt import short_title
+from texlate.server.explore.excerpt import mention, naming
 from texlate.server.explore.lexicon import TOPICS
+from texlate.server.explore.overlap import rarity, shared_topics
 from texlate.server.explore.text import shared_terms
 from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import AtlasEdge, PaperCard
@@ -21,7 +21,7 @@ from texlate.server.schemas.explore import AtlasEdge, PaperCard
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from texlate.server.explore.corpus import Reference
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.stars import Sky, Star
 
     #: 库内论文键 → 它引用各文献时的原话（键为小写的引用键）
@@ -42,13 +42,9 @@ _CITED: Final = 0.55
 _LOOSE: Final = (0.15, 0.5)
 #: 正文提到这么多次才值得一说
 _OFTEN: Final = 3
-#: 超过这个比例的点都有的主题说明不了两篇相近
-_COMMON: Final = 0.4
-#: 说明里列举两个，再多只报总数；英文词短于此说明不了什么
+#: 说明里列举两个主题；英文词短于此说明不了什么
 _NAMED: Final = 2
 _BRIEF: Final = 5
-#: 书名写全一些，说明才看得懂
-_NAME: Final = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,27 +58,21 @@ class _Words:
     topics: str
     terms: str
     citers: str
-    title: str
-    #: 连接两个书名、列举主题、列举书名并报总数、连接两句话
-    pair: str
+    #: 列举主题，连接两句话
     joint: str
-    many: str
     stop: str
 
 
 _WORDS: Final = {
     "zh": _Words(
-        quoted="《{a}》写道：“{text}”",
-        mentions="《{a}》正文 {n} 次提到《{b}》",
-        listed="《{a}》引用了《{b}》",
+        quoted="{a}写道：“{text}”",
+        mentions="{a}正文{n}次提到{b}",
+        listed="{a}引用了{b}",
         refs="都引用了{names}",
         topics="都谈{names}",
         terms="用词相近：{names}",
         citers="{names}同时引用了这两篇",
-        title="《{}》",
-        pair="和",
         joint="、",
-        many="{}{}等 {n} 篇",
         stop="；",
     ),
     "en": _Words(
@@ -93,10 +83,7 @@ _WORDS: Final = {
         topics="Both are about {names}",
         terms="Similar wording: {names}",
         citers="{names} cite both",
-        title="{}",
-        pair=" and ",
         joint=", ",
-        many="{}, {} and others ({n} in all)",
         stop="; ",
     ),
 }
@@ -131,13 +118,7 @@ class _Writer:
         self.corpus = sky.corpus
         self.words = _WORDS[sky.corpus.lang]
         self._sentences = sentences
-        count = Counter(tid for star in sky.stars.values() for tid in star.topics)
-        #: 各主题的区分度：只有少数几篇谈到的最能说明两篇相近
-        self._rarity = {
-            tid: math.log((1 + len(sky.stars)) / n)
-            for tid, n in count.items()
-            if not TOPICS[tid].broad and (n <= _NAMED or n / len(sky.stars) < _COMMON)
-        }
+        self._rarity = rarity([star.topics for star in sky.stars.values()])
 
     # ---- 引用 ----
 
@@ -155,7 +136,7 @@ class _Writer:
     def _citation(self, key: str, target: str, name: str, ref: Reference) -> AtlasEdge:
         said = self._sentences(key)
         text = next((said[k.lower()] for k in ref.cite_keys if k.lower() in said), "")
-        a, b = self._short(key), self._short(target)
+        a, b = self._name(key), self._name(target)
         if text:
             note = self.words.quoted.format(a=a, text=text.rstrip("。.；;"))
         elif ref.mentions >= _OFTEN:
@@ -211,7 +192,7 @@ class _Writer:
         if one.kind == other.kind == "cited":
             citers = [self.sky.stars[k].card for k in sorted(one.citers & other.citers)]
             return "cocited", words.citers.format(names=self._names(citers))
-        topics, refs = self.shared_topics(one, other), self._shared_refs(one, other)
+        topics, refs = self._topics(one, other), self._shared_refs(one, other)
         about = words.topics.format(names=words.joint.join(topics)) if topics else ""
         cited = words.refs.format(names=self._names(refs)) if refs else ""
         if cited and (not about or self._bound_by_refs(one, other)):
@@ -237,31 +218,18 @@ class _Writer:
         strength = self.corpus.coupling(one.key, other.key)[0]
         return REFERENCES * strength > self.sky.affinity(one.key, other.key) / 2
 
-    def shared_topics(self, one: Star, other: Star) -> list[str]:
+    def _topics(self, one: Star, other: Star) -> list[str]:
         """两篇都谈到的具体主题，最有区分度的两个。"""
-        both = one.topics.keys() & other.topics.keys() & self._rarity.keys()
-        worth = {
-            tid: self._rarity[tid] * min(one.topics[tid], other.topics[tid])
-            for tid in both
-        }
-        ranked = sorted(worth, key=lambda tid: (-worth[tid], tid))[:_NAMED]
-        return [TOPICS[tid].name(self.corpus.lang) for tid in ranked]
+        found = shared_topics([one.topics, other.topics], self._rarity)[:_NAMED]
+        return [TOPICS[tid].name(self.corpus.lang) for tid in found]
 
     # ---- 用词 ----
 
-    def _short(self, key: str) -> str:
-        return short_title(self.sky.stars[key].card, self.corpus.lang, _NAME)
+    def _name(self, key: str) -> str:
+        return mention(self.sky.stars[key].card, self.corpus.lang)
 
     def _names(self, cards: Sequence[PaperCard]) -> str:
-        """列出头两篇的简称，其余只报总数。"""
-        words, lang = self.words, self.corpus.lang
-        shown = [
-            words.title.format(short_title(card, lang, _NAME))
-            for card in cards[:_NAMED]
-        ]
-        if len(cards) > _NAMED:
-            return words.many.format(*shown, n=len(cards))
-        return words.pair.join(shown)
+        return naming(cards, self.corpus.lang)
 
 
 __all__ = ["relations"]

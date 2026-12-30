@@ -86,6 +86,18 @@ def test_user_settings_override_the_automatic_result() -> None:
     assert not _act(corpus, "pin", "没有这个方向")
 
 
+def test_weight_set_by_hand_can_be_told_apart_and_handed_back() -> None:
+    corpus = _library()
+    before = _by_id(corpus)["g1"]
+    assert not before.tuned
+    assert _act(corpus, "weight", "g1", weight=before.weight)
+    assert _by_id(corpus)["g1"].tuned
+    assert _act(corpus, "weight", "g1", weight=0.2)
+    assert _act(corpus, "weight", "g1", weight=None)
+    after = _by_id(corpus)["g1"]
+    assert (after.weight, after.tuned) == (before.weight, False)
+
+
 def test_removed_direction_returns_with_its_settings_when_added_again() -> None:
     corpus = _library()
     before = _by_id(corpus)["auto-vision-language"]
@@ -108,6 +120,24 @@ def test_added_direction_starts_high_and_searches_with_generic_terms() -> None:
     assert all(query.isascii() for query in added.queries)
 
 
+def test_renamed_direction_stays_when_its_old_name_is_added_again() -> None:
+    corpus = _library()
+    assert _act(corpus, "add", name="蛋白质设计")
+    (first,) = corpus.profile.wanted()
+    assert _act(corpus, "rename", first, name="抗体设计")
+    assert _act(corpus, "pin", first)
+    assert _act(corpus, "add", name="蛋白质设计")
+    added = [theme for theme in themes_of(corpus) if theme.id.startswith("own-")]
+    assert {(theme.name, theme.pinned) for theme in added} == {
+        ("抗体设计", True),
+        ("蛋白质设计", False),
+    }
+    # 改名后又移除的那个也留着，用现在的名字还能找回来
+    assert _act(corpus, "remove", first)
+    assert _act(corpus, "add", name="抗体设计")
+    assert _by_id(corpus)[first].pinned
+
+
 def test_queries_never_carry_titles_group_names_or_the_users_words() -> None:
     corpus = _library()
     _act(corpus, "add", name="Project Falcon 视频")
@@ -124,7 +154,7 @@ def test_disliking_suggestions_lowers_the_direction_until_undone() -> None:
     plain = _by_id(corpus)["auto-vision-language"].weight
     corpus.taste.react(card, "less", "auto-vision-language")
     assert _by_id(corpus)["auto-vision-language"].weight < plain
-    corpus.taste.react(card, "more", "auto-vision-language")
+    corpus.taste.react(card, "undo", "auto-vision-language")
     assert _by_id(corpus)["auto-vision-language"].weight == plain
     assert corpus.taste == Taste()
 
@@ -152,7 +182,7 @@ def test_questions_come_from_what_the_insight_left_open() -> None:
         groups={},
     )
     (theme,) = themes_of(corpus)
-    assert theme.questions == ["Drafter 的收益来自加深，还是挑得准？"]
+    assert theme.questions == ["Drafter的收益来自加深，还是挑得准？"]
 
 
 @pytest.mark.parametrize(

@@ -1,25 +1,32 @@
 // 论文动作的唯一入口：打开、速览、稍后读与推荐反馈。任何页面里的论文都走这里，
 // 因此「已保存」状态和撤销行为全站一致。
 
-import { batch, createSignal } from "solid-js";
+import { batch, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import {
     api,
-    errText,
+    apiErrText,
     type FeedbackRequest,
+    isTerminal,
     type PaperCard,
     type SavedPapers,
+    type TaskSnapshot,
 } from "../api/client";
 import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
+import { canRead } from "../library";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
+import { createLine } from "../stores/line";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
+import { perform } from "../stores/undo";
+import { plainMath } from "../text/plainMath";
 
 const s = pick(
     {
-        saved: "已加入稍后读",
-        unsaved: "已移出稍后读",
+        saved: "加入稍后读",
+        unsaved: "移出稍后读",
         hidden: "不再推荐这篇",
         less: (topic?: string) =>
             topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
@@ -47,8 +54,8 @@ const UNDO: Partial<Record<Signal, Signal>> = {
     save: "unsave",
     unsave: "save",
     hide: "unhide",
-    less: "more",
-    more: "less",
+    less: "undo",
+    more: "undo",
 };
 const TEXT: Partial<Record<Signal, (paper: PaperCard) => string>> = {
     save: () => s.saved,
@@ -63,6 +70,7 @@ const HIDES: Partial<Record<Signal, boolean>> = {
     less: true,
     unhide: false,
     more: false,
+    undo: false,
 };
 
 /** 稍后读列表；还没读到过时为空 */
@@ -75,16 +83,19 @@ const [marks, setMarks] = createStore<
 /** 每次改动加一；只有它没变时才采用服务端的答复，免得旧答复盖住后来的改动 */
 let edits = 0;
 /** 读写排成一队，依次发送 */
-let queue: Promise<unknown> = Promise.resolve();
+const line = createLine();
 /** 服务端最近一次答复的列表，界面可能走在它前面 */
 let stored: PaperCard[] | undefined;
 /** 收没收起不在列表里，读不回来：记下每篇最后一次改动的编号，和已经存上的结果 */
 const folds = new Map<string, { at: number; stored: boolean }>();
 
+/** 认得出是哪一篇，这两样就够了 */
+export type Named = Pick<PaperCard, "key" | "arxiv_id">;
+
 /** 收入论文库以后键会变，arXiv 编号不变；两个名下都记，换个键也认得出是同一篇 */
-function names({ key, arxiv_id }: PaperCard): string[] {
+function names({ key, arxiv_id }: Named): string[] {
     const id = canonArxivKey(arxiv_id);
-    return id ? [...new Set([key, `arxiv:${id}`])] : [key];
+    return id && key !== `arxiv:${id}` ? [key, `arxiv:${id}`] : [key];
 }
 
 /** 界面回到服务端的样子：列表里没有的就是没保存 */
@@ -106,9 +117,7 @@ const settle = () =>
 /** 排队发一次请求；等待期间没有新的改动才采用答复 */
 async function sync(call: () => Promise<SavedPapers>): Promise<void> {
     const at = edits;
-    const answer = queue.then(call);
-    queue = answer.catch(() => {});
-    stored = (await answer).papers;
+    stored = (await line(call)).papers;
     if (at === edits) settle();
 }
 
@@ -123,36 +132,82 @@ export function loadSaved(force = false): Promise<void> {
 }
 
 export const savedPapers = (): PaperCard[] => savedList() ?? [];
-export function isSaved(paper: PaperCard): boolean {
+const listed = createRoot(() =>
+    createMemo(
+        () =>
+            new Map(
+                savedPapers().flatMap((paper) =>
+                    names(paper).map((name) => [name, paper] as const),
+                ),
+            ),
+    ),
+);
+/** 这篇在稍后读里的那张名片。它可能是收入论文库之前存的，键不一样 */
+export const savedCard = (paper: Named): PaperCard | undefined =>
+    names(paper)
+        .map((name) => listed().get(name))
+        .find(Boolean);
+
+export function isSaved(paper: Named & Partial<PaperCard>): boolean {
     const known = names(paper).flatMap((name) => marks[name]?.saved ?? []);
-    return known.length ? known.includes(true) : !savedList() && paper.saved;
+    return known.length ? known.includes(true) : !savedList() && !!paper.saved;
 }
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
-/** 先改界面再写入；没写成时还原并抛出原因 */
-async function send(paper: PaperCard, signal: Signal): Promise<void> {
-    const { key } = paper;
+/** 存入的排到最前，移出的拿掉。清单还没读到过时不动它，否则这几篇会被当成全部 */
+function relist(papers: readonly PaperCard[], saved: boolean): void {
+    const moved = new Set(papers.flatMap(names));
+    for (const name of moved) setMarks(name, { saved });
+    setSavedList(
+        (list) =>
+            list && [
+                ...(saved ? papers : []),
+                ...list.filter(
+                    (paper) => !names(paper).some((name) => moved.has(name)),
+                ),
+            ],
+    );
+}
+
+/**
+ * 先改界面再写入；没写成时还原并抛出原因。连着发几次时按先后写入，几篇一起时界面
+ * 只重画一次，写入也只有一次。
+ */
+export async function send(
+    papers: readonly PaperCard[],
+    signal: Signal,
+): Promise<void> {
+    const keys = papers.map(({ key }) => key);
     const at = ++edits;
     const hidden = HIDES[signal];
-    if (signal === "save" || signal === "unsave")
-        batch(() => {
-            for (const name of names(paper))
-                setMarks(name, { saved: signal === "save" });
-        });
-    if (hidden !== undefined) {
-        folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
-        setMarks(key, { hidden });
-    }
+    batch(() => {
+        if (signal === "save" || signal === "unsave")
+            relist(papers, signal === "save");
+        if (hidden === undefined) return;
+        for (const key of keys) {
+            folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
+            setMarks(key, { hidden });
+        }
+    });
     try {
-        await sync(() => api.feedback({ key, signal }));
-        if (hidden !== undefined) folds.get(key)!.stored = hidden;
+        await sync(() =>
+            api.feedback(
+                keys.length > 1 ? { keys, signal } : { key: keys[0], signal },
+            ),
+        );
+        if (hidden !== undefined)
+            for (const key of keys) folds.get(key)!.stored = hidden;
     } catch (cause) {
-        const fold = folds.get(key);
-        if (hidden !== undefined && fold?.at === at)
-            setMarks(key, { hidden: fold.stored });
-        // 后面还有改动在排队时，由最后一次来还原
-        if (at === edits) settle();
+        batch(() => {
+            for (const key of keys) {
+                const fold = folds.get(key);
+                if (hidden !== undefined && fold?.at === at)
+                    setMarks(key, { hidden: fold.stored });
+            }
+            // 后面还有改动在排队时，由最后一次来还原
+            if (at === edits) settle();
+        });
         void loadSaved(true);
         throw cause;
     }
@@ -164,33 +219,31 @@ export async function react(
     signal: Signal,
     quiet = false,
 ): Promise<void> {
-    try {
-        await send(paper, signal);
-    } catch (cause) {
-        if (signal !== "open") toast.err(errText(cause));
-        return;
-    }
     const back = UNDO[signal];
     const label = TEXT[signal]?.(paper);
-    if (quiet || !label || !back) return;
-    did({
-        label,
-        key: `paper:${paper.key}`,
-        merge: `paper:${paper.key}`,
-        undo: () => send(paper, back),
-        redo: () => send(paper, signal),
-    });
+    if (label && back && !quiet) {
+        await perform({
+            label,
+            key: `paper:${paper.key}`,
+            merge: `paper:${paper.key}`,
+            queued: true,
+            undo: () => send([paper], back),
+            redo: () => send([paper], signal),
+        });
+        return;
+    }
+    try {
+        await send([paper], signal);
+    } catch (cause) {
+        if (signal !== "open") toast.err(apiErrText(cause));
+    }
 }
 
-/** 移出时用清单里那张名片的键：它可能是收入论文库之前存的 */
-export function toggleSaved(paper: PaperCard): Promise<void> {
-    if (!isSaved(paper)) return react(paper, "save");
-    const own = names(paper);
-    const listed = savedPapers().find((other) =>
-        names(other).some((name) => own.includes(name)),
-    );
-    return react(listed ?? paper, "unsave");
-}
+/** 移出时用清单里那张名片的键 */
+export const toggleSaved = (paper: PaperCard): Promise<void> =>
+    isSaved(paper)
+        ? react(savedCard(paper) ?? paper, "unsave")
+        : react(paper, "save");
 
 export interface Peek {
     paper: PaperCard;
@@ -229,20 +282,61 @@ export function stepPeek(key: string): boolean {
     return !!next;
 }
 
+/** 能直接读的译本。名片做好以后才译完的，也按编号找得到 */
+export function readableTask(paper: PaperCard): string | null {
+    if (paper.task_id) return paper.task_id;
+    const row = taskStore.taskByArxiv(paper.arxiv_id);
+    return row && canRead(row) ? row.task_id : null;
+}
+
+/** 正在进行的那次翻译 */
+export function runningTask(paper: PaperCard): TaskSnapshot | undefined {
+    const row = taskStore.taskByArxiv(paper.arxiv_id);
+    return row && !isTerminal(row.status) ? row : undefined;
+}
+
+/** 只在 alphaXiv 发布的文章。没有 arXiv 编号，不能翻译、保存和提问，只能去原页看 */
+export const onlyOnAlphaxiv = (paper: PaperCard): boolean =>
+    !paper.arxiv_id && !paper.task_id;
+
+/** 论文在 alphaXiv 上的页面；上传的文件没有 */
+export function alphaxivOf({ arxiv_id, key }: PaperCard): string {
+    const id = arxiv_id || /^alphaxiv:(.+)$/.exec(key)?.[1];
+    return id ? `https://www.alphaxiv.org/abs/${encodeURI(id)}` : "";
+}
+
+/** 论文的原页，多半在 arXiv 上 */
+export const linkOf = (paper: PaperCard): string =>
+    paper.arxiv_id
+        ? `https://arxiv.org/abs/${paper.arxiv_id}`
+        : alphaxivOf(paper);
+
+/** 去翻译页，这篇已经摆好；正在译时去看进度 */
+export function translatePaper(paper: PaperCard): void {
+    const taskId = runningTask(paper)?.task_id;
+    if (taskId) navigate({ page: "reader", taskId });
+    else handPapers([paper]);
+}
+
 /** 打开论文：库内直接进阅读器，库外先看速览 */
 export function openPaper(
     paper: PaperCard,
     origin?: Element | null,
     step?: Step,
 ): void {
-    void react(paper, "open", true);
-    if (paper.task_id) navigate({ page: "reader", taskId: paper.task_id });
+    if (!onlyOnAlphaxiv(paper)) void react(paper, "open", true);
+    const taskId = readableTask(paper);
+    if (taskId) navigate({ page: "reader", taskId });
     else peekPaper(paper, origin, step);
 }
 
 /** 展示用标题：中文界面优先译名 */
 export const titleOf = (paper: PaperCard, zh: boolean): string =>
-    (zh && paper.title_zh) || paper.title;
+    plainMath((zh && paper.title_zh) || paper.title);
+
+/** 放不下整个题目时怎么叫它：有名字用名字，没有时是题目里能单独看懂的一截 */
+export const shortOf = (paper: PaperCard, zh: boolean): string =>
+    plainMath(zh ? paper.short_zh : paper.short);
 
 export const byline = (paper: PaperCard): string =>
     [
@@ -257,15 +351,16 @@ export const byline = (paper: PaperCard): string =>
 /** 应用内拖放论文的数据类型；分组、提问框与星图都认它 */
 export const PAPER_DRAG = "application/x-texlate-papers";
 
-/** 开始拖动一篇或多篇论文；拖到别的应用时是 arXiv 链接与题目 */
+/** 开始拖动一篇或多篇论文；拖到别的应用时是原页的链接与题目 */
 export function dragPapers(e: DragEvent, papers: PaperCard[]): void {
     const data = e.dataTransfer;
     if (!data) return;
     data.effectAllowed = "copyMove";
-    data.setData(PAPER_DRAG, JSON.stringify(papers.map((paper) => paper.key)));
-    const links = papers.flatMap((paper) =>
-        paper.arxiv_id ? [`https://arxiv.org/abs/${paper.arxiv_id}`] : [],
+    const keys = papers.flatMap((paper) =>
+        onlyOnAlphaxiv(paper) ? [] : [paper.key],
     );
+    if (keys.length) data.setData(PAPER_DRAG, JSON.stringify(keys));
+    const links = papers.flatMap((paper) => linkOf(paper) || []);
     if (links.length) data.setData("text/uri-list", links.join("\r\n"));
     data.setData("text/plain", papers.map((paper) => paper.title).join("\n"));
 }

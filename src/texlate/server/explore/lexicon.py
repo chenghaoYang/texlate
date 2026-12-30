@@ -90,7 +90,7 @@ _TABLE: Final[dict[str, tuple[Topic, ...]]] = {
         ),
         _topic(
             "kv-cache",
-            "KV 缓存",
+            "KV缓存",
             "KV cache",
             r"KV[- ]?cach|key[- ]value cach|cache (?:evict|compress|prun)",
             r"KV ?缓存|键值(?:对)?缓存",
@@ -192,7 +192,7 @@ _TABLE: Final[dict[str, tuple[Topic, ...]]] = {
         ),
         _topic(
             "looped-transformer",
-            "循环 Transformer",
+            "循环Transformer",
             "looped transformer",
             r"loop(?:ed)? (?:transformer|language model)|recurrent[- ]depth"
             r"|depth[- ]recurr|universal transformer|(?:model|variable)[- ]depth",
@@ -843,7 +843,7 @@ _TABLE: Final[dict[str, tuple[Topic, ...]]] = {
         ),
         _topic(
             "text-to-sql",
-            "自然语言转 SQL",
+            "自然语言转SQL",
             "text-to-SQL",
             r"text[- ]to[- ]SQL|(?-i:NL2SQL|SQL)\b|natural language interface",
             r"(?:自然语言|文本)(?:转|到) ?SQL",

@@ -3,6 +3,7 @@
 // 网址里加 ?fx=状态 可以看少见的情形，如 http://localhost:5201/?fx=empty#/discover：
 //   empty 论文库为空   few 只有两三篇   first 今天这一期还没排好   stuck 怎么排都没成
 //   writing 正在撰写   failed 没有写成   agreed 已同意每天撰写   down 服务没有响应
+// 加 ?atlas=live 或 ?asks=live 时，地图或提问改由后端真正回答。
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -15,6 +16,7 @@ import type {
     Profile,
     ProfileAction,
     SavedPapers,
+    Theme,
     TodayAction,
     TodayState,
 } from "../src/api/types.ts";
@@ -41,49 +43,71 @@ function job(started: number, stages: string[], ms = 1400): Job {
           };
 }
 
-/** 照接口的含义改画像；新方向从关键词起步，没有论文和走势 */
-function edited(profile: Profile, body: ProfileAction): Profile {
+const HUES = [255, 45, 165, 85, 350, 145, 295, 25];
+
+/** 照接口的含义改画像。移除的方向收进 gone，按名字或编号加回来时设置都还在 */
+function edited(profile: Profile, body: ProfileAction, gone: Theme[]): Profile {
     const { action, theme_id: id, name, weight } = body;
-    if (action === "add")
-        profile = {
-            ...profile,
-            themes: [
-                ...profile.themes,
-                {
-                    ...profile.themes[0],
-                    id: `own-${profile.themes.length}`,
-                    name: name ?? "",
-                    name_en: name ?? "",
-                    summary: "",
-                    keywords: [name ?? ""],
-                    questions: [],
-                    weight: 0.5,
-                    trend: "new",
-                    pinned: false,
-                    hue: 25,
-                    papers: [],
-                    months: [],
-                },
-            ],
-        };
+    const auto = load<Profile>("profile").themes;
+    let themes = profile.themes;
+    if (action === "add" && name) {
+        const back = gone.findIndex(
+            (one) => one.id === id || one.name === name,
+        );
+        const uses = (hue: number) =>
+            themes.filter((theme) => theme.hue === hue).length;
+        const [theme] =
+            back < 0
+                ? [
+                      {
+                          id: `own-${Date.now()}`,
+                          name,
+                          name_en: "",
+                          summary: "",
+                          keywords: [],
+                          queries: [name],
+                          questions: [],
+                          weight: 0.7,
+                          tuned: false,
+                          trend: null,
+                          pinned: false,
+                          muted: false,
+                          hue: HUES.toSorted((a, b) => uses(a) - uses(b))[0],
+                          papers: [],
+                          months: [],
+                      },
+                  ]
+                : gone.splice(back, 1);
+        if (!themes.some((one) => one.name === name))
+            themes = [...themes, theme];
+    }
+    const change: Partial<Record<typeof action, Partial<Theme>>> = {
+        pin: { pinned: true },
+        unpin: { pinned: false },
+        mute: { muted: true },
+        unmute: { muted: false },
+        rename: { name },
+        weight: {
+            weight: weight ?? auto.find((one) => one.id === id)?.weight ?? 0.7,
+            tuned: weight != null,
+        },
+    };
+    if (action === "remove") {
+        gone.push(...themes.filter((theme) => theme.id === id));
+        themes = themes.filter((theme) => theme.id !== id);
+    }
     return {
         ...profile,
-        themes: profile.themes.flatMap((theme) => {
-            if (theme.id !== id) return theme;
-            if (action === "remove") return [];
-            return {
-                ...theme,
-                name: action === "rename" ? (name ?? theme.name) : theme.name,
-                weight:
-                    action === "weight"
-                        ? (weight ?? theme.weight)
-                        : theme.weight,
-                pinned:
-                    action === "pin" || (action !== "unpin" && theme.pinned),
-                muted:
-                    action === "mute" || (action !== "unmute" && theme.muted),
-            };
-        }),
+        themes: themes
+            .map((theme) =>
+                theme.id === id ? { ...theme, ...change[action] } : theme,
+            )
+            .toSorted(
+                (a, b) =>
+                    +a.muted - +b.muted ||
+                    +b.pinned - +a.pinned ||
+                    b.weight - a.weight,
+            ),
     };
 }
 
@@ -120,7 +144,10 @@ interface Visit {
  */
 const isLive = (url: string, fx: string, page: URLSearchParams): boolean =>
     (/^\/api\/(tasks|library)$/.test(url) && fx !== "empty") ||
-    (url.startsWith("/api/explore/atlas") && page.get("atlas") === "live");
+    ["atlas", "asks"].some(
+        (name) =>
+            url.startsWith(`/api/explore/${name}`) && page.get(name) === "live",
+    );
 
 export function exploreFixtures(): Plugin {
     let building = 0;
@@ -130,6 +157,7 @@ export function exploreFixtures(): Plugin {
     let sorting = 0;
     let saved = load<SavedPapers>("saved");
     let profile = load<Profile>("profile");
+    const gone: Theme[] = [];
     const asks = askSamples(load);
 
     const today = (fx: string, date: string): TodayState => {
@@ -167,7 +195,7 @@ export function exploreFixtures(): Plugin {
                 status: "error",
                 stage: "",
                 progress: 0,
-                error: "Claude Code 还没有登录。在终端运行 claude 登录后再试。",
+                error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
             };
         return state;
     };
@@ -198,7 +226,7 @@ export function exploreFixtures(): Plugin {
         [
             /^\/api\/explore\/profile/,
             (_, method, body: ProfileAction, { fx }) => {
-                if (method === "POST") profile = edited(profile, body);
+                if (method === "POST") profile = edited(profile, body, gone);
                 if (body.action === "rebuild") sorting = Date.now();
                 return {
                     ...profile,
@@ -256,6 +284,10 @@ export function exploreFixtures(): Plugin {
             ([, id, act]) => asks[act as "stop" | "resume" | "restore"](id),
         ],
         [
+            /^\/api\/explore\/asks\/suggestions$/,
+            (_, _method, _body, { query }) => asks.ideas(query.getAll("scope")),
+        ],
+        [
             /^\/api\/explore\/asks\/([\w-]+)/,
             ([, id], method) =>
                 method === "DELETE" ? asks.remove(id) : asks.get(id),
@@ -266,7 +298,7 @@ export function exploreFixtures(): Plugin {
                 method === "POST"
                     ? asks.ask(body)
                     : fx === "empty"
-                      ? { threads: [], suggestions: [] }
+                      ? { threads: [], suggestions: [], papers: {} }
                       : asks.all(),
         ],
     ];

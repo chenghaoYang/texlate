@@ -4,14 +4,22 @@ import { createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 import { calmMotion } from "../motion/spring";
 import { walk } from "./plot";
 
+/** 按下这个键该走到第几项；与图无关的按键返回空 */
+export type Step = (key: string, at: number) => number | undefined;
+/** 一共 count 项，按给出的顺序走；columns 是一行几格 */
+export const stepping =
+    (count: number, columns?: number): Step =>
+    (key, at) =>
+        walk(key, at, count, columns);
+
 export interface Focus {
     /** 正在看的序号，没有时为 -1 */
     at: Accessor<number>;
     hover(index: number): void;
     pin(index: number): void;
     clear(): void;
-    /** 处理方向键、Home、End 与 Esc；用掉这次按键时返回真 */
-    key(e: KeyboardEvent, count: number, columns?: number): boolean;
+    /** 方向键走到下一项，Esc 放开；带修饰键的留给别处 */
+    key(e: KeyboardEvent, step: Step): void;
 }
 
 export function createFocus(): Focus {
@@ -27,33 +35,33 @@ export function createFocus(): Focus {
         hover,
         clear,
         pin: (index) => setPinned((was) => (was === index ? -1 : index)),
-        key(e, count, columns) {
-            if (e.metaKey || e.ctrlKey || e.altKey) return false;
+        key(e, step) {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.key === "Escape" && at() >= 0) {
                 clear();
                 e.stopPropagation();
-                return true;
+                return;
             }
-            const next = walk(e.key, at(), count, columns);
-            if (next === undefined) return false;
+            const next = step(e.key, at());
+            if (next === undefined) return;
             e.preventDefault();
             hover(-1);
             setPinned(next);
-            return true;
         },
     };
 }
 
-/** 元素宽度，随容器变化；挂载时先量一次，首帧就是对的 */
-export function createWidth(
+/** 元素的一条边，随容器变化；挂载时先量一次，首帧就是对的 */
+function createSide(
     el: () => HTMLElement,
-    initial = 640,
+    side: "clientWidth" | "clientHeight",
+    initial: number,
 ): Accessor<number> {
-    const [width, setWidth] = createSignal(initial);
+    const [size, setSize] = createSignal(initial);
     onMount(() => {
         const read = () => {
-            const next = el().clientWidth;
-            if (next) setWidth(next);
+            const next = el()[side];
+            if (next) setSize(next);
         };
         read();
         if (typeof ResizeObserver === "undefined") return;
@@ -61,8 +69,12 @@ export function createWidth(
         watch.observe(el());
         onCleanup(() => watch.disconnect());
     });
-    return width;
+    return size;
 }
+export const createWidth = (el: () => HTMLElement, initial = 640) =>
+    createSide(el, "clientWidth", initial);
+export const createHeight = (el: () => HTMLElement) =>
+    createSide(el, "clientHeight", 0);
 
 /**
  * 图形第一次进入视野时长出来，只此一次。返回 "wait"、"enter" 或空：
@@ -77,8 +89,9 @@ export function createEntrance(el: () => Element): Accessor<string> {
             setTimeout(() => setPhase(""), 500);
         };
         setPhase("wait");
-        const watch = new IntersectionObserver(([entry]) => {
-            if (!entry.isIntersecting) return;
+        const watch = new IntersectionObserver((entries) => {
+            // 滚得快时，进来又出去会攒在一次里报；只看头一条可能就一直藏着
+            if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
             watch.disconnect();
             start();
         });

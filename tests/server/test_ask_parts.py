@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 from ask_kit import Assistant, plan_line, spelled
 from explore_library import library, paper
 
-from texlate.server.evidence import Pages
+from texlate.server.evidence import TABLES, Pages
 from texlate.server.explore.answer import Progress, write
 from texlate.server.explore.brief import Brief, recap, spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
@@ -60,6 +61,7 @@ class TestPlanning:
         assert (plan.kind, plan.title) == ("compare", "两种提速")
         assert _keys(plan) == ["task:attn"]
         assert plan.papers[0].look == ["latency"]
+        assert not plan.guessed
 
     def test_each_paper_is_reported_as_soon_as_it_is_picked(
         self, assistant: Assistant
@@ -85,6 +87,7 @@ class TestPlanning:
         assert _keys(plan)[0] == "task:video"
         assert "speculative decoding" in plan.search
         assert plan.title
+        assert plan.guessed
 
     def test_papers_read_together_look_for_the_same_measures(
         self, assistant: Assistant
@@ -135,20 +138,21 @@ class TestNaming:
     ) -> None:
         item = paper("v", "Image-First Video Encoding")
         item.card.title_zh = "图像优先视频编码"
-        assert called(question, item, proposed) == name
+        assert called(question, item.card, proposed) == name
 
     def test_a_method_name_needs_no_help_but_a_pasted_title_is_no_name(self) -> None:
         item = paper("v", "LiteFrame: Efficient Vision Encoders Unlock Frame Scaling")
-        assert called("liteframe 为什么快？", item) == "LiteFrame"
-        assert called(f"{item.card.title} 讲了什么？", item) == "LiteFrame"
+        assert called("liteframe 为什么快？", item.card) == "LiteFrame"
+        assert called(f"{item.card.title} 讲了什么？", item.card) == "LiteFrame"
         long = paper("v", "Learning to Encode Very Long Videos on One Card")
-        assert called(f"{long.card.title} 讲了什么？", long) == ""
+        assert called(f"{long.card.title} 讲了什么？", long.card) == ""
 
 
 _PAGES = Pages(
     {
         2: "The encoder takes 532.3 ms per clip on one GPU.",
-        5: "We only test clips shorter than an hour.\nTable 1\nOurs 65.7 532.3",
+        5: "We only test clips shorter than an hour. The longest needs 41.5 GB.\n"
+        "Table 1\nOurs 65.7 532.3",
     }
 )
 
@@ -200,6 +204,24 @@ class TestExtraction:
             "We only test clips shorter than an hour."
         ]
 
+    @pytest.mark.parametrize(
+        ("says", "added"),
+        [
+            ("要 41.5 GB", " The longest needs 41.5 GB."),
+            ("准确率 65.7", ""),
+            ("准确率 99.9", ""),
+            ("最长 1 小时", ""),
+        ],
+        ids=["数在下一句", "数在后面的表里", "这一页没有这个数", "不是实测值"],
+    )
+    def test_a_quote_grows_to_hold_the_value_its_note_gives(
+        self, assistant: Assistant, says: str, added: str
+    ) -> None:
+        short = "We only test clips shorter than an hour."
+        (item,), _ = _extract(assistant, {"page": 5, "quote": short, "says": says})
+        assert item.quote == short + added
+        assert _PAGES.locate(item.quote, 5) == item.page
+
     def test_what_was_found_before_a_failure_is_kept(
         self, assistant: Assistant
     ) -> None:
@@ -210,6 +232,27 @@ class TestExtraction:
         with pytest.raises(AgentError):
             asyncio.run(extract(_task(), "claude", found.append))
         assert len(found) == 1
+
+    def test_a_passage_about_a_baseline_says_whose_it_is(
+        self, assistant: Assistant
+    ) -> None:
+        found, _ = _extract(
+            assistant,
+            {"quote": "Ours 65.7 532.3", "of": "本文", "says": "时延"},
+            {"quote": "takes 532.3 ms", "of": "基线 原编码器", "says": "每段时延"},
+        )
+        assert [item.says for item in found] == ["时延", "基线 原编码器：每段时延"]
+
+    def test_a_reader_starting_midway_sees_how_the_page_before_ended(self) -> None:
+        pages = Pages({4: f"4.2 Baselines\n{TABLES}\nOurs 1 2", 5: "We use one token."})
+        task = replace(_task(), pages=pages, chosen=[5])
+        assert "[第 4 页末尾]\n4.2 Baselines\n[第 5 页]\nWe use" in task.prompt()
+        assert "Ours 1 2" not in task.prompt()
+        assert "页末尾" not in replace(task, chosen=[4, 5]).prompt()
+
+    def test_notes_are_written_in_the_language_of_the_interface(self) -> None:
+        assert "英文界面" in replace(_task(), lang="en").prompt()
+        assert "英文界面" not in _task().prompt()
 
     def test_the_reader_is_told_which_measures_to_bring_back(self) -> None:
         assert "peak memory (GB)" in _task(["peak memory (GB)"]).prompt()
@@ -245,11 +288,11 @@ def _write(
     assistant.blocks = list(lines)
     heard: list[tuple[str, ...]] = []
     progress = Progress(
-        wrote=lambda: None,
+        wrote=turn.blocks.append,
         thinking=lambda tokens: heard.append(("想", str(tokens))),
         writing=lambda *now: heard.append(now),
     )
-    asyncio.run(write(brief, turn, "claude", progress))
+    asyncio.run(write(brief, [], turn, "claude", progress))
     return heard
 
 
@@ -262,16 +305,73 @@ class TestWriting:
             "《LiteFrame》每段 532.3 毫秒，《LiteFrame》没测更长的[1]。"
         )
 
+    def test_source_numbers_used_as_names_become_the_paper(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        text = "E1是单卡时延，E9 和 E2E 不动。[E1]"
+        equation = {"type": "equation", "latex": "E1 + b", "text": "E1 的时延"}
+        _write(assistant, _brief(), turn, {"type": "prose", "text": text}, equation)
+        prose, formula = turn.blocks
+        assert prose.text == "《LiteFrame》是单卡时延，E9 和 E2E 不动[1]。"
+        assert (formula.latex, formula.text) == ("E1 + b", "《LiteFrame》的时延")
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "检索器用 E1-base，不是 BGE",
+            "E1-base 是检索器",
+            "向量模型换成 E1 后更慢",
+            "CPU 是 Xeon E1-2680 v4",
+            "三个基线：E2-TTS、E1 和 F5",
+        ],
+    )
+    def test_models_and_chips_named_like_a_source_number_keep_their_names(
+        self, assistant: Assistant, text: str
+    ) -> None:
+        turn, items = _turn(), [{"label": text, "value": "65.7", "cite": "E1"}]
+        _write(
+            assistant,
+            _brief(),
+            turn,
+            {"type": "prose", "text": f"{text}。[E1]"},
+            {"type": "stats", "items": items},
+        )
+        prose, stats = turn.blocks
+        assert prose.text == f"{text}[1]。"
+        assert stats.items[0].label == text
+
+    def test_a_name_that_the_paper_itself_uses_is_not_a_source_number(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        pages = Pages({5: "Ours 65.7 532.3 with E1 as the retriever"})
+        brief = replace(_brief(), originals={"task:video": pages})
+        _write(assistant, brief, turn, {"type": "prose", "text": "E1是检索器。[E1]"})
+        assert turn.blocks[0].text == "E1是检索器[1]。"
+
     def test_a_chart_in_the_wrong_shape_says_so_in_place(
         self, assistant: Assistant
     ) -> None:
         turn = _turn()
-        chart = {"type": "bars", "title": "更快", "items": "都快"}
-        _write(assistant, _brief(), turn, chart)
+        chart = {"type": "bars", "title": "「更快」只说了一半", "items": "都快"}
+        _write(assistant, _brief(), turn, chart, {"followups": ["「快」指什么？"]})
         (note,) = turn.blocks
-        assert note.title == "没有画出「更快」"
+        assert note.title == "没有画出：“更快”只说了一半"
         assert "格式" in note.text
-        assert turn.dropped == 1
+        # 已经在原处说明，不再计进去。
+        assert (turn.dropped, turn.garbled) == (0, 0)
+        assert turn.followups == ["“快”指什么？"]
+
+    def test_one_oddly_shaped_block_does_not_cost_the_rest(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        text = {"type": "prose", "text": "每段 532.3 毫秒。[E1]"}
+        odd = {"type": ["bars"], "title": "更快", "items": []}
+        _write(assistant, _brief(), turn, text, odd, text)
+        assert [block.type for block in turn.blocks] == ["prose", "prose"]
+        assert (turn.dropped, turn.garbled) == (0, 1)
 
     def test_an_english_question_gets_english_notes(self, assistant: Assistant) -> None:
         turn = _turn()
@@ -293,10 +393,10 @@ class TestWriting:
         )
         title = "《LiteFrame》更快"
         assert heard == [
-            ("bars", "", ""),
-            ("bars", title, ""),
-            ("bars", title, "准确率"),
-            ("bars", title, "时延"),
+            ("bars", "", "", ""),
+            ("bars", title, "", ""),
+            ("bars", title, "准确率", ""),
+            ("bars", title, "时延", ""),
         ]
 
     @pytest.mark.parametrize(
@@ -311,7 +411,15 @@ class TestWriting:
     ) -> None:
         line = spelled({"type": kind, "title": "先后", "items": [item]})
         heard = _write(assistant, _brief(), _turn(), line)
-        assert heard == [(kind, "先后", said)]
+        assert heard == [(kind, "先后", said, "")]
+
+    def test_a_value_the_quote_does_not_state_is_pointed_out_to_the_writer(
+        self,
+    ) -> None:
+        brief = _brief()
+        (reading,) = brief.readings
+        reading.quotes[0].says = "准确率 65.7，比别人高 3.25 分"
+        assert "高 3.25 分（这条原文里没有 3.25） 原文：Ours 65.7" in brief.prompt([])
 
     def test_continuing_shows_what_is_already_there_without_its_sources(
         self, assistant: Assistant

@@ -7,12 +7,14 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
-import Title from "../ui/Title";
-import { paperOf, useBlocks } from "./context";
+import { reachable } from "../api/reach";
+import { elsewhere, paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
+import Heading from "./Heading";
+import { identifies } from "./naming";
 import { Inline } from "./Rich";
 import { s } from "./strings";
-import { PaperName } from "./Story";
+import PaperName from "./PaperName";
 import Viewer from "./Viewer";
 
 const shelves = new Map<string, Promise<PaperFigure[]>>();
@@ -69,20 +71,19 @@ export default function Figure(props: { block: FigureBlock }) {
     const width = createWidth(() => root);
     const blocks = useBlocks();
     const paper = () => paperOf(blocks(), props.block.paper);
+    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中。
+    // 断开时先不取，已有的留着；恢复后没取到的再取一次
     const [figures] = createResource(
-        () => paper()?.task_id,
+        () => reachable() && paper()?.task_id,
         (taskId) => figuresOf(taskId).catch((): PaperFigure[] => []),
+        { initialValue: [] },
     );
     const figure = () =>
-        figures.latest?.find((item) => item.id === props.block.figure);
+        figures.latest.find((item) => item.id === props.block.figure);
     const [shown, setShown] = createSignal<{ index: number; from: Element }>();
     return (
         <figure ref={(el) => (root = el)} class="bk-figure">
-            <Show when={props.block.text}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.text} />
-                </h3>
-            </Show>
+            <Heading text={props.block.text} />
             <Show
                 when={figure()}
                 fallback={
@@ -107,12 +108,13 @@ export default function Figure(props: { block: FigureBlock }) {
                     const layout = createMemo(() =>
                         panels(item().images, width()),
                     );
-                    const rows = () => {
-                        const { perRow } = layout();
-                        return item().images.flatMap((_, i, all) =>
-                            i % perRow ? [] : [all.slice(i, i + perRow)],
-                        );
-                    };
+                    const perRow = createMemo(() => layout().perRow);
+                    // 分行没变就还是那几张图，改窗口大小时只改高度
+                    const rows = createMemo(() =>
+                        item().images.flatMap((_, i, all) =>
+                            i % perRow() ? [] : [all.slice(i, i + perRow())],
+                        ),
+                    );
                     return (
                         <>
                             <div
@@ -131,14 +133,14 @@ export default function Figure(props: { block: FigureBlock }) {
                                                             setShown({
                                                                 index:
                                                                     y() *
-                                                                        layout()
-                                                                            .perRow +
+                                                                        perRow() +
                                                                     x(),
                                                                 from: e.currentTarget,
                                                             })
                                                         }
                                                     >
                                                         <img
+                                                            class="paper-figure"
                                                             src={image.url}
                                                             width={image.width}
                                                             height={
@@ -177,47 +179,51 @@ export default function Figure(props: { block: FigureBlock }) {
     );
 }
 
+/** 图注写成一段：图号，说明，最后是切换原文 */
 function Caption(props: { figure: PaperFigure; paper?: PaperCard }) {
     const blocks = useBlocks();
-    /** 谈的不止一篇时写明这张图出自哪篇 */
-    const elsewhere = () =>
-        props.paper?.key === blocks().current?.key ? undefined : props.paper;
     const [original, setOriginal] = createSignal(false);
     const both = () => props.figure.caption_zh && props.figure.caption;
     const foreign = () => original() || !props.figure.caption_zh;
+    const text = () =>
+        foreign() ? props.figure.caption : props.figure.caption_zh;
+    /** 谈到几篇论文、说明里又没提是哪篇时，写明这张图出自谁 */
+    const owner = () => {
+        const { mixed, papers } = blocks();
+        const key = props.paper?.key ?? "";
+        return mixed && !identifies(text(), key, papers)
+            ? elsewhere(blocks(), key)
+            : undefined;
+    };
     return (
         <figcaption class="bk-caption">
-            <Show when={elsewhere()}>
-                {(paper) => (
-                    <>
-                        <PaperName paper={paper()} />{" "}
-                    </>
-                )}
-            </Show>
-            <Show when={props.figure.label}>
-                <b>{s.figure(props.figure.label)}</b>{" "}
-            </Show>
-            <span lang={foreign() ? "en" : undefined}>
-                <Inline
-                    text={
-                        foreign()
-                            ? props.figure.caption
-                            : props.figure.caption_zh
-                    }
-                />
-            </span>
-            <Show when={both()}>
-                {/* 中文句号自带半个字的空，后面不再加空格 */}
-                {foreign() ? " " : ""}
-                <button
-                    type="button"
-                    class="bk-paper-link bk-swap-text"
-                    data-no-copy
-                    onClick={() => setOriginal((on) => !on)}
-                >
-                    {original() ? s.translation : s.original}
-                </button>
-            </Show>
+            <p>
+                <Show when={props.figure.label}>
+                    <b>{s.figure(props.figure.label)}</b>{" "}
+                </Show>
+                <Show when={owner()}>
+                    {(paper) => (
+                        <>
+                            <PaperName paper={paper()} />{" "}
+                        </>
+                    )}
+                </Show>
+                <span lang={foreign() ? "en" : undefined}>
+                    <Inline text={text()} />
+                </span>
+                <Show when={both()}>
+                    {/* 中文句号自带半个字的空，后面不再加空格 */}
+                    {foreign() ? " " : ""}
+                    <button
+                        type="button"
+                        class="bk-paper-link bk-swap-text"
+                        data-no-copy
+                        onClick={() => setOriginal((on) => !on)}
+                    >
+                        {original() ? s.translation : s.original}
+                    </button>
+                </Show>
+            </p>
         </figcaption>
     );
 }

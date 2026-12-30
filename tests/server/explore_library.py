@@ -7,9 +7,12 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.candidates import Material
-from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.explore.corpus import Corpus, LibraryPaper
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
+from texlate.server.explore.reasons import Explainer
+from texlate.server.explore.references import Reference
+from texlate.server.explore.stories.desk import Desk
 from texlate.server.paper_insight import points
 from texlate.server.schemas.blocks import Block, Cite, ProseBlock, Stat, StatsBlock
 from texlate.server.schemas.explore import PaperCard
@@ -49,7 +52,7 @@ def paper(  # noqa: PLR0913 -- 各测试只写自己关心的几项
     """库内论文；``about`` 是预置摘要的名字，``age`` 是入库天数。"""
     return LibraryPaper(
         key=f"task:{key}",
-        row={"published_rev": 1},
+        row={"id": key, "published_rev": 1},
         card=PaperCard(key=f"task:{key}", task_id=key, title=title, arxiv_id=aid),
         keywords=[],
         abstract_original=_ABSTRACTS.get(about, about),
@@ -80,12 +83,13 @@ def reading(
     claims = "\n".join(f"- {claim}[{i}]" for i, (claim, _, _) in enumerate(findings, 1))
     trust = [f"- {text}" for text in limitations]
     trust += [f"- **推断** {text}" for text in doubts]
+    caveats = [_prose("\n".join(trust))] if trust else []
     sections: list[tuple[SectionName, list[Block]]] = [
         ("claim", [_prose("省时但不涨点")]),
         ("numbers", [StatsBlock(type="stats", items=list(stats))] if stats else []),
         ("method", [_prose("**怎么做** 让小模型先猜")]),
         ("evidence", [_prose(claims, *proof)]),
-        ("trust", [_prose("\n".join(trust))]),
+        ("trust", caveats),
     ]
     return InsightReading(
         status="done",
@@ -143,11 +147,11 @@ class Shelf:
     cites: dict[str, set[str]] = field(default_factory=dict)
     authors: dict[str, list[str]] = field(default_factory=dict)
 
-    def judge(self, corpus: Corpus, **options: Any) -> Judge:  # noqa: ANN401 -- 转交排序的可选项
-        """按这个语料给它们打分，时间固定在 ``TODAY``。"""
+    def material(self, corpus: Corpus) -> Material:
+        """这些论文，连同库内哪些论文引用了它们。"""
         owned = {ref: ref.removeprefix("arxiv:") for ref, _ in corpus.missing()}
         cards = {card.arxiv_id: card for card in self.cards}
-        material = Material(
+        return Material(
             cards=cards,
             fresh=self.fresh or list(cards),
             heat={"hot": self.hot},
@@ -156,4 +160,14 @@ class Shelf:
             cites={aid: frozenset(ids) for aid, ids in self.cites.items()},
             authors=self.authors,
         )
+
+    def judge(self, corpus: Corpus, **options: Any) -> Judge:  # noqa: ANN401 -- 转交排序的可选项
+        """按这个语料给它们打分，时间固定在 ``TODAY``。"""
+        material = self.material(corpus)
         return Judge(corpus, themes_of(corpus), material, today=TODAY, **options)
+
+    def desk(self, corpus: Corpus) -> Desk:
+        """编今日刊用的编辑台。"""
+        themes, material = themes_of(corpus), self.material(corpus)
+        judge = Judge(corpus, themes, material, today=TODAY)
+        return Desk(corpus, themes, material, judge, Explainer(corpus, themes))

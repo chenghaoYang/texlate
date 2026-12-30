@@ -1,0 +1,381 @@
+/* 阅读器的工具栏：一行 52 高，左中右三段。窄下来先收翻页的箭头，再收页码，
+   最后把视图换成一个菜单键；标题能让多少让多少。 */
+
+.rd-bar {
+    position: relative;
+    z-index: var(--z-sticky);
+    display: grid;
+    grid-template-columns:
+        minmax(max-content, 1fr) minmax(0, auto)
+        minmax(max-content, 1fr);
+    align-items: center;
+    gap: var(--gap-4);
+    flex: none;
+    height: var(--bar-height);
+    padding-inline: max(var(--gap-3), var(--window-leading)) var(--gap-3);
+    background: var(--panel);
+    box-shadow: 0 0.5px 0 var(--hairline);
+    color: var(--ink);
+}
+.rd-lead,
+.rd-trail {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+}
+.rd-trail {
+    justify-content: flex-end;
+}
+/* 各处来的图标大小略有出入，在栏里统一 */
+.rd-bar .ui-icon .tx-icon {
+    width: 17px;
+    height: 17px;
+}
+
+/* ---------- 换视图 ---------- */
+
+.rd-views .segmented {
+    padding: 3px;
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow:
+        var(--glass-edge),
+        0 6px 20px rgb(0 0 0 / 0.07);
+}
+.rd-views .segmented::before {
+    inset-block: 3px;
+    background: var(--fill-2);
+    box-shadow: none;
+}
+.rd-views .segmented-item {
+    min-height: 30px;
+    padding-inline: 13px;
+}
+.rd-views .segmented-item.on {
+    font-weight: 600;
+}
+.rd-view-key {
+    display: none;
+    gap: 5px;
+    height: 36px;
+    padding-inline: 14px 11px;
+    border: 0;
+    color: var(--ink);
+    font: 600 var(--text-body) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+}
+.rd-view-key .tx-icon {
+    color: var(--ink-3);
+}
+
+/* ---------- 标题 ---------- */
+
+.rd-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-1);
+    min-width: 0;
+}
+.rd-heading {
+    min-width: 0;
+    max-width: 38em;
+    padding: 5px 10px;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink);
+    font: 600 var(--text-body) var(--font-ui);
+    /* WebKit 量宽度时漏算中英文之间的间隙，放得下也会截掉末尾几个字 */
+    text-autospace: no-autospace;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: default;
+}
+.rd-heading:hover {
+    background: var(--fill-4);
+}
+.rd-editions {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+}
+.rd-editions:hover {
+    background: var(--fill-4);
+    color: var(--ink);
+}
+.rd-heading-card {
+    width: max-content;
+    max-width: 420px;
+    padding: var(--gap-3) var(--gap-4);
+}
+
+.rd-about h1 {
+    margin: 0;
+    color: var(--ink);
+    font: 700 var(--text-headline) var(--font-title);
+    text-wrap: balance;
+}
+.rd-heading-card h1 {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.rd-about p {
+    margin: 6px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-paper);
+    text-wrap: pretty;
+}
+.rd-about .rd-about-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--gap-3);
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.rd-about a {
+    color: var(--accent-text);
+    text-decoration: none;
+}
+.rd-about a:hover {
+    text-decoration: underline;
+}
+
+/* ---------- 页码 ---------- */
+
+.rd-page {
+    display: flex;
+    align-items: center;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.rd-page label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+.rd-page input {
+    width: calc(max(2, var(--digits)) * 1ch + 14px);
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: var(--fill-3);
+    color: var(--ink);
+    font: inherit;
+    text-align: center;
+}
+.rd-page input:hover {
+    background: var(--fill-2);
+}
+.rd-page .ui-icon {
+    width: 24px;
+    height: 26px;
+    color: var(--ink-2);
+}
+.rd-page .ui-icon .tx-icon {
+    width: 13px;
+    height: 13px;
+}
+
+/* ---------- 缩放与纸色 ---------- */
+
+.rd-look {
+    width: 372px;
+    padding: var(--gap-4);
+}
+.rd-look section + section {
+    margin-top: var(--gap-4);
+}
+.rd-look h2 {
+    margin: 0 0 var(--gap-2);
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.rd-look .segmented {
+    display: flex;
+}
+.rd-look .segmented-item {
+    flex: 1;
+}
+/* 设置里那套纸色，在这里只留两排小样；指着哪个，标题那一行就写哪个的名字，平时写选中的 */
+.rd-look section:last-child {
+    position: relative;
+}
+.rd-look .paper-options {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0;
+    margin: -4px;
+}
+.rd-look .palette-option:nth-child(n) {
+    position: static;
+    grid-column: auto;
+    padding: 4px;
+    overflow: visible;
+    outline: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    cursor: default;
+}
+.rd-look .palette-option > input {
+    opacity: 0;
+}
+.rd-look .paper-preview {
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    box-shadow: inset 0 0 0 0.5px var(--line-strong);
+    font: 500 12px var(--font-read);
+    text-autospace: no-autospace;
+    white-space: nowrap;
+}
+.rd-look .paper-preview i {
+    display: none;
+}
+/* 跟随界面：一半浅一半深 */
+.rd-look .palette-option:first-child .paper-preview {
+    background: linear-gradient(135deg, #fff 50%, #1c1c1e 50%);
+    color: transparent;
+}
+.rd-look .palette-option:has(:checked) .paper-preview {
+    box-shadow:
+        inset 0 0 0 0.5px var(--line-strong),
+        0 0 0 2px var(--accent);
+}
+.rd-look .palette-option:has(:focus-visible) .paper-preview {
+    outline: var(--ring);
+    outline-offset: 3px;
+}
+.rd-look .palette-caption {
+    position: absolute;
+    inset: 0 0 auto auto;
+    min-height: 0;
+    padding: 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+    opacity: 0;
+}
+.rd-look .palette-option:hover .palette-caption,
+.rd-look
+    .palette-options:not(:has(.palette-option:hover))
+    .palette-option:has(:checked)
+    .palette-caption {
+    opacity: 1;
+}
+.rd-zoom {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    margin-top: var(--gap-2);
+    text-align: center;
+}
+.rd-zoom .ui-icon {
+    width: 44px;
+    background: var(--fill-3);
+}
+.rd-zoom .ui-icon:hover {
+    background: var(--fill-2);
+}
+.rd-zoom output {
+    font: 500 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+
+:is(.rd-heading, .rd-editions, .rd-view-key, .rd-page input):focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+/* ---------- 重排与精读：栏的底色就是纸，看起来是纸的上缘 ---------- */
+
+/* 胶囊比纸深一点点 */
+.rd-bar.on-paper {
+    --glass: color-mix(in srgb, var(--page-bg-color) 82%, var(--page-chip));
+}
+/* 侧栏键压在同一张纸上，但它在阅读器外面，取不到纸的颜色，用半透明的黑或白 */
+.shell[data-side="folded"]:has(.rd-bar.on-paper) .shell-toggle {
+    --on: #000;
+    color: color-mix(in srgb, var(--on) 62%, transparent);
+}
+.shell[data-side="folded"]:has(.reader[data-page-theme="dark"] .rd-bar.on-paper)
+    .shell-toggle {
+    --on: #fff;
+}
+.shell[data-side="folded"]:has(.rd-bar.on-paper) .shell-toggle:hover {
+    background: color-mix(in srgb, var(--on) 10%, transparent);
+    color: var(--on);
+}
+
+/* 重排时栏盖在纸面上，往下读就让开 */
+.reader[data-over] .rd-bar {
+    position: absolute;
+    inset: 0 0 auto;
+    transition:
+        translate var(--spring-quick),
+        opacity var(--fade);
+}
+.reader[data-over] .rd-bar[data-away] {
+    translate: 0 -100%;
+    opacity: 0;
+    pointer-events: none;
+}
+.reader[data-over] .read-scroll {
+    padding-top: var(--bar-height);
+    scroll-padding-top: var(--bar-height);
+}
+.shell-toggle {
+    transition: opacity var(--fade);
+}
+.shell:not([data-side="floating"]):has(.rd-bar[data-away]) .shell-toggle {
+    opacity: 0;
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .reader[data-over] .rd-bar[data-away] {
+        translate: none;
+    }
+}
+
+/* ---------- 窄下来 ---------- */
+
+@container page (max-width: 1080px) {
+    .rd-page > .ui-icon {
+        display: none;
+    }
+}
+@container page (max-width: 860px) {
+    .rd-bar {
+        gap: var(--gap-2);
+    }
+    .rd-views {
+        display: none;
+    }
+    .rd-view-key {
+        display: inline-flex;
+    }
+}
+@container page (max-width: 560px) {
+    .rd-page,
+    .rd-editions,
+    .rd-find-key {
+        display: none;
+    }
+}

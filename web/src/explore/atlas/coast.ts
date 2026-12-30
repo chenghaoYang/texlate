@@ -1,7 +1,8 @@
 // 海岸：按相似排列时，每一处是哪座岛。岛名放在哪、航线怎么走都要先知道这个。
 // 岸线与画面上的是同一条，见 paint/grain.ts。
 
-import type { Chart } from "./chart";
+import type { Chart, Paper } from "./chart";
+import type { Point } from "./curve";
 import { createField, islandAt, raise } from "./field";
 import type { Box, Layout } from "./lenses";
 
@@ -21,7 +22,12 @@ export interface Coast {
 /** 每格盖住高度场的几格；全图时一格约 7 像素 */
 const COARSE = 2;
 
-export function coastOf({ papers, isles }: Chart, layout: Layout): Coast {
+/** present 是在场的论文，缺省为全部；认一遍要三毫秒 */
+export function coastOf(
+    { papers, isles }: Chart,
+    layout: Layout,
+    present?: ReadonlySet<Paper>,
+): Coast {
     const field = createField();
     raise(
         field,
@@ -29,7 +35,9 @@ export function coastOf({ papers, isles }: Chart, layout: Layout): Coast {
             count: papers.length,
             x: layout.x,
             y: layout.y,
-            mass: new Float32Array(papers.length).fill(1),
+            mass: Float32Array.from(papers, (paper) =>
+                !present || present.has(paper) ? 1 : 0,
+            ),
             island: Uint8Array.from(papers, (paper) => paper.isle),
         },
         isles.length,
@@ -49,6 +57,25 @@ export function coastOf({ papers, isles }: Chart, layout: Layout): Coast {
             );
     return { cols, rows, step, left, top, isle, at };
 }
+
+/** 这一处或四周 more 以内有没有这座岛的地 */
+export const landNear = (
+    coast: Coast,
+    isle: number,
+    [x, y]: Point,
+    more: number,
+): boolean =>
+    [0, 0.5, 1].some((far) =>
+        [0, 1, 2, 3, 4, 5, 6, 7].some((turn) => {
+            const angle = (turn * Math.PI) / 4;
+            return (
+                coast.at(
+                    x + Math.cos(angle) * more * far,
+                    y + Math.sin(angle) * more * far,
+                ) === isle
+            );
+        }),
+    );
 
 /** 一座岛露出水面的范围，不指明时是全部陆地；整座没在水下时缺省 */
 export function extentOf(
