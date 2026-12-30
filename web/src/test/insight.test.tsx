@@ -385,33 +385,50 @@ describe("停下、没写成与重写", () => {
     } as const;
     const draft = reading({ ...broke, sections: [] });
     it.each([
-        ["没写出来的重新写", { draft }, "analyze", ""],
-        ["写到一半的接着写", { draft: reading(broke) }, "analyze", ""],
-        ["重写没成的再重写", { reading: reading(), draft }, "refresh", ""],
+        [s.writeBy, "没写出来的重新写", { draft }, "analyze", ""],
         [
+            s.resumeBy,
+            "写到一半的接着写",
+            { draft: reading(broke) },
+            "analyze",
+            "",
+        ],
+        [
+            s.rewriteBy,
+            "重写没成的再重写",
+            { reading: reading(), draft },
+            "refresh",
+            "",
+        ],
+        [
+            s.resumeBy,
             "重写到一半的接着写",
             { reading: reading(), draft: reading(broke) },
             "analyze",
             "",
         ],
         [
+            s.askBy,
             "没答成的重问这一句",
             { reading: reading(), thread: [turn("为什么？", broke)] },
             "ask",
             "为什么？",
         ],
-    ])("额度用完时可以换个助手：%s", async (_, state, action, question) => {
-        const save = installAssistants();
-        const server = serveInsight(state);
-        await open();
-        button("换 Antigravity 写")!.click();
-        await pass();
-        expect(save).toHaveBeenCalledWith({ explore_agent: "agy" });
-        expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
-            action,
-            question,
-        });
-    });
+    ])(
+        "额度用完时由另一个来写：%s%s",
+        async (by, _, state, action, question) => {
+            const save = installAssistants();
+            const server = serveInsight(state);
+            await open();
+            button(by("Antigravity"))!.click();
+            await pass();
+            expect(save).toHaveBeenCalledWith({ explore_agent: "agy" });
+            expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
+                action,
+                question,
+            });
+        },
+    );
 
     it("只读到摘要、有几页是扫描图，都如实写明", async () => {
         serveInsight({
@@ -481,6 +498,22 @@ describe("早期的文字版", () => {
             action: "refresh",
             question: "",
         });
+    });
+
+    it.each([
+        [
+            "知道要多久",
+            { pace: { first: 40, whole: 62 } },
+            ["约 1 分钟，会用掉账号额度"],
+        ],
+        ["没有可参考的用时", {}, ["会用掉账号额度"]],
+        ["新版早就写好了", { previous: reading() }, [s.upgradeReady]],
+        ["没有原文可读，写不了", { source: "missing" as const }, []],
+    ])("顶上的卡片如实写明代价：%s", async (_, given, told) => {
+        serveInsight({ reading: early(), ...given });
+        await open();
+        expect(words(".insight-upgrade small")).toEqual(told);
+        expect(!!button(s.renew)).toBe(!!told.length);
     });
 
     it("换回文字版以后新版还留着，再换成新版不必重写", async () => {

@@ -96,6 +96,7 @@ export const s = pick(
                 ? `通常 ${all}左右写完。`
                 : `通常约 ${some}后出现第一段，${all}左右写完。`;
         },
+        about: (seconds: number) => `约 ${spanZh(seconds)}`,
         gradual: "写好一段出现一段。",
         late: "这次比平时久一些。",
         leave: (note: string) => `${note}可以先去做别的，写好的都会留着。`,
@@ -105,16 +106,21 @@ export const s = pick(
         stopped: "写到这里停下了。",
         resume: "接着写",
         rewrite: "从头重写",
-        dismiss: "不用了",
-        rewriteFailed: (why: string) =>
-            `重写没有完成：${why}。下面是之前那版。`,
+        writeBy: (agent: string) => `用 ${agent} 来写`,
+        resumeBy: (agent: string) => `用 ${agent} 接着写`,
+        rewriteBy: (agent: string) => `用 ${agent} 重写`,
+        dismiss: "不再提醒",
+        rewriteFailed: (why: string) => `${why}；下面是之前那版。`,
         dropped: (n: number) => `有 ${n} 处没通过原文核对，已去掉。`,
         garbled: (n: number) => `有 ${n} 处格式不对，没能显示。`,
         abstractOnly: "这篇只有摘要，没有正文，细节和实验都无从核对。",
         unread: (pages: number[]) =>
             `第 ${pages.join("、")} 页没有可读的文字，多半是扫描图。`,
-        legacy: "这是早期的文字版。",
-        renew: "换成新版精读",
+        upgrade: "新版精读会画出流程图和关键数据的对比",
+        upgradeCost: (time: string) =>
+            [time, "会用掉账号额度"].filter(Boolean).join("，"),
+        upgradeReady: "已经写好，换过去不用额度",
+        renew: "换成新版",
         replaced: "精读换成了新写的一份",
         swapped: "换成了另一份精读",
         kept: (agent: string, date: string) =>
@@ -135,6 +141,7 @@ export const s = pick(
         answeringOn: "正在写回答",
         answerStopped: "回答停在这里了。",
         askAgain: "再问一次",
+        askBy: (agent: string) => `用 ${agent} 来答`,
 
         batchOpen: "批量精读",
         batchTitle: "批量精读",
@@ -155,7 +162,6 @@ export const s = pick(
             ]
                 .filter(Boolean)
                 .join("，") + "。可以关掉窗口，写好后都在这里。",
-        batchTime: (seconds: number) => `约 ${spanZh(seconds)}`,
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
         renewCost: "换成新版会用掉账号额度。",
@@ -243,6 +249,7 @@ export const s = pick(
                 ? `It usually takes about ${all}. `
                 : `The first part usually appears in about ${some}, and the whole page in about ${all}. `;
         },
+        about: (seconds: number) => `about ${spanEn(seconds)}`,
         gradual: "Each part appears as soon as it’s written. ",
         late: "This one is taking longer than usual. ",
         leave: (note: string) =>
@@ -253,9 +260,11 @@ export const s = pick(
         stopped: "Stopped here.",
         resume: "Continue",
         rewrite: "Start Over",
-        dismiss: "Dismiss",
-        rewriteFailed: (why: string) =>
-            `The rewrite didn’t finish: ${why}. This is the previous version.`,
+        writeBy: (agent: string) => `Write with ${agent}`,
+        resumeBy: (agent: string) => `Continue with ${agent}`,
+        rewriteBy: (agent: string) => `Rewrite with ${agent}`,
+        dismiss: "Don’t Show Again",
+        rewriteFailed: (why: string) => `${why}. This is the previous version.`,
         dropped: (n: number) =>
             n === 1
                 ? "One item didn’t pass the check against the paper and was removed."
@@ -268,8 +277,14 @@ export const s = pick(
             "Only the abstract is available, so details and experiments can’t be checked.",
         unread: (pages: number[]) =>
             `No readable text on page${pages.length === 1 ? "" : "s"} ${pages.join(", ")}, probably scanned images.`,
-        legacy: "This is an early, text-only version.",
-        renew: "Replace with a New Close Reading",
+        upgrade:
+            "The new version draws the method and compares the key numbers",
+        upgradeCost: (time: string) =>
+            time
+                ? `Takes ${time} and some of your account’s quota`
+                : "Uses some of your account’s quota",
+        upgradeReady: "Already written, so switching uses no quota",
+        renew: "Get New Version",
         replaced: "Replaced with the new close reading",
         swapped: "Switched to the other version",
         kept: (agent: string, date: string) =>
@@ -290,6 +305,7 @@ export const s = pick(
         answeringOn: "Writing the answer",
         answerStopped: "The answer stops here.",
         askAgain: "Ask Again",
+        askBy: (agent: string) => `Ask ${agent}`,
 
         batchOpen: "Close Readings",
         batchTitle: "Close Readings",
@@ -311,7 +327,6 @@ export const s = pick(
                 .filter(Boolean)
                 .join(", ") +
             ". You can close this window. Finished readings will be here.",
-        batchTime: (seconds: number) => `about ${spanEn(seconds)}`,
         batchDone: (n: number) =>
             n === 1 ? "This one is done." : `All ${n} are done.`,
         renewAll: (n: number) =>
