@@ -12,6 +12,7 @@ import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
+import { createWidth } from "./focus";
 import Heading from "./Heading";
 import { yearOf } from "./numbers";
 import PaperName from "./PaperName";
@@ -88,6 +89,8 @@ type Node = TreeBlock["root"];
 
 const countOf = (node: Node): number =>
     1 + node.children.reduce((sum, child) => sum + countOf(child), 0);
+const levelsOf = (node: Node): number =>
+    1 + Math.max(0, ...node.children.map(levelsOf));
 
 function Branch(props: { node: Node; depth: number; folded: boolean }) {
     const blocks = useBlocks();
@@ -101,7 +104,6 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
             aria-expanded={props.node.children.length ? open() : undefined}
         >
             <div class="bk-twig" data-depth={props.depth}>
-                <i class="bk-link" aria-hidden="true" />
                 <span class="bk-twig-text">
                     <b>
                         <Show when={paper()} fallback={props.node.label}>
@@ -110,6 +112,20 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                                     {props.node.label}
                                 </PaperName>
                             )}
+                        </Show>
+                        <Show
+                            when={props.depth > 0 && props.node.children.length}
+                        >
+                            <button
+                                type="button"
+                                class="bk-fold"
+                                classList={{ folded: !open() }}
+                                data-no-copy
+                                title={open() ? s.fold : s.unfold}
+                                onClick={() => setOpen((on) => !on)}
+                            >
+                                {open() ? "−" : `+${countOf(props.node) - 1}`}
+                            </button>
                         </Show>
                     </b>
                     <Show when={props.node.detail || props.node.cite}>
@@ -123,18 +139,6 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                         </small>
                     </Show>
                 </span>
-                <Show when={props.depth > 0 && props.node.children.length}>
-                    <button
-                        type="button"
-                        class="bk-fold"
-                        classList={{ folded: !open() }}
-                        data-no-copy
-                        title={open() ? s.fold : s.unfold}
-                        onClick={() => setOpen((on) => !on)}
-                    >
-                        {open() ? "−" : `+${countOf(props.node) - 1}`}
-                    </button>
-                </Show>
             </div>
             <Show when={open() && props.node.children.length}>
                 <ul role="group">
@@ -155,10 +159,22 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
 
 /** 超过这么多节点时先只展开第一层 */
 const FOLD_ABOVE = 28;
+/** 从左到右排时，每层至少这么宽，两层之间隔这么远；放不下就缩进成提纲 */
+const LEVEL = 120;
+const GAP = 44;
 
 export function Tree(props: { block: TreeBlock }) {
+    let figure!: HTMLElement;
+    const width = createWidth(() => figure);
+    const levels = createMemo(() => levelsOf(props.block.root));
+    const spread = () => (width() + GAP) / Math.max(3, levels()) >= LEVEL + GAP;
     return (
-        <figure class="bk-tree">
+        <figure
+            ref={(el) => (figure = el)}
+            class="bk-tree"
+            classList={{ spread: spread() }}
+            style={{ "--levels": levels(), "--gap": `${GAP}px` }}
+        >
             <Heading text={props.block.title} />
             <ul role="tree" aria-label={props.block.title}>
                 <Branch

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ask from "../../fixtures/explore/ask.json";
 import { FIGURES } from "../../fixtures/figures";
-import { api, type AskThread, type Block } from "../api/client";
+import { api, type AskThread, type Block, type TreeBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { SAMPLES } from "../dev/blockSamples";
 import { flush } from "./_taskkit";
@@ -55,5 +55,32 @@ it.each(["timeline", "tree", "papers", "callout"] as const)(
         const root = await draw(SAMPLES[type][0].block, 680);
         expect(root.querySelectorAll(".bk-cite")).toHaveLength(1);
         expect(root.textContent).not.toContain("[1]");
+    },
+);
+
+// 每层至少要有一栏名字的宽度，才画得成一张谱系图
+it.each([
+    { levels: 3, width: 680, spread: true },
+    { levels: 3, width: 340, spread: false },
+    { levels: 6, width: 680, spread: false },
+    { levels: 6, width: 1000, spread: true },
+])(
+    "$levels 层的谱系树宽 $width：摆得下就按层分栏，摆不下改成缩进的大纲",
+    async ({ levels, width, spread }) => {
+        const down = (left: number): TreeBlock["root"] => ({
+            label: `还有 ${left} 层`,
+            detail: "",
+            paper: "",
+            cite: null,
+            children: left ? [down(left - 1)] : [],
+        });
+        const block: TreeBlock = {
+            type: "tree",
+            title: "一层接一层",
+            root: down(levels - 1),
+        };
+        const tree = (await draw(block, width)).querySelector(".bk-tree")!;
+        expect(tree.classList.contains("spread")).toBe(spread);
+        expect(tree.querySelectorAll('[role="treeitem"]')).toHaveLength(levels);
     },
 );
