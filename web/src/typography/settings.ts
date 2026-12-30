@@ -128,7 +128,7 @@ export interface LongText {
     text(): string;
     /** 带着原文，可以选只看译文还是对照着看 */
     bilingual?(): boolean;
-    /** 整页的版面也照设置来：行宽、段落、对齐、纸色、焦点模式。不写就只管字 */
+    /** 整页的版面也照设置来：行宽、段落、对齐、焦点模式。不写就只管字和纸色 */
     layout?(): boolean;
 }
 const [pages, setPages] = createSignal<readonly LongText[]>([]);
@@ -143,7 +143,7 @@ export function provideLongText(page: LongText): void {
 /** 面板里要不要给「显示」这一项 */
 export const bilingual = (): boolean =>
     pages().some((page) => page.bilingual?.());
-/** 面板里要不要给行宽、纸色这些 */
+/** 面板里要不要给行宽、段落这些 */
 export const laidOut = (): boolean => pages().some((page) => page.layout?.());
 
 /** 做一次会让全文重排的改动，每一页读到的那一行都不动 */
