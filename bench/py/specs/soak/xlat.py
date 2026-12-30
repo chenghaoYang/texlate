@@ -180,7 +180,7 @@ def _xlat(ctx) -> dict:
     delivered_rows = [
         (r.chunk_id, r.source or "", r.translation or "")
         for r in results
-        if delivered(r)
+        if delivered(r.status, r.translation)
     ]
     try:
         td = qp.rebuild_term_dict(
