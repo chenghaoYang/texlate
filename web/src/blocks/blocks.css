@@ -421,6 +421,10 @@
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
 }
+/* 几行说明挨着写，读起来是一组 */
+.block .bk-note + .bk-note {
+    margin-top: 4px;
+}
 /* 连同「出处」两个字一起换行 */
 .bk-from {
     display: inline-block;
@@ -511,6 +515,10 @@
 }
 .plain > li > .bk-stat {
     font: 600 var(--text-title) var(--font-ui);
+}
+/* 每个数字的对照也是小字，下面的说明离远一点，才不会读成第一个数字的 */
+.block .bk-stats ul + .bk-note {
+    margin-top: 18px;
 }
 .block .bk-stat-label {
     margin-top: 4px;
@@ -863,6 +871,7 @@
 }
 .bk-twig b {
     font: 500 14px/21px var(--font-ui);
+    text-wrap: balance;
 }
 .bk-twig[data-depth="0"] b {
     font: 600 var(--text-lead) var(--font-ui);
