@@ -9,10 +9,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from hashlib import blake2b
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from texlate.server.explore.blockio import skip_unreadable
 from texlate.server.explore.cards import dressed
 from texlate.server.explore.excerpt import tight
 from texlate.server.library_index import title_key
@@ -119,6 +120,13 @@ class Issue(Edition):
     basis: str = ""
     #: 各个方向到 arXiv 上查什么，据此判断要不要联网
     queries: list[list[str]] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_what_still_reads(cls, raw: Any) -> Any:  # noqa: ANN401 -- 任意 JSON 值
+        """块的格式以后会变；读不懂的块跳过，不因此丢掉整期。"""
+        skip_unreadable(raw)
+        return raw
 
 
 class Past(BaseModel):

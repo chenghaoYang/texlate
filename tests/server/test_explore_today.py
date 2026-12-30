@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -359,6 +360,17 @@ async def test_unreadable_issue_is_laid_out_again(desktop: Desktop) -> None:
     path = desktop.root / "explore" / "editions" / "2026-12-30.json"
     path.write_text("{", encoding="utf-8")
     assert _formats(await desktop.edition()) == _formats(before)
+
+
+@pytest.mark.asyncio
+async def test_a_block_in_an_old_format_costs_only_itself(desktop: Desktop) -> None:
+    before = await desktop.edition()
+    path = desktop.root / "explore" / "editions" / "2026-12-30.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["stories"][0]["blocks"].insert(0, {"type": "hologram"})
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    after = await desktop.edition()
+    assert after == before
 
 
 # ---------- 联网 ----------
