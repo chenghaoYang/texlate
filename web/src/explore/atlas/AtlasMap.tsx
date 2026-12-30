@@ -85,6 +85,8 @@ export default function AtlasMap(props: {
     /** 论文正在路上，或者还没有画过 */
     let away = true;
     let stale = true;
+    /** 坐标轴是照哪个排列画的 */
+    let marked: Layout | undefined;
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -162,8 +164,9 @@ export default function AtlasMap(props: {
             away = !away;
             for (const el of [over, under])
                 el.toggleAttribute("data-away", away);
-            if (!away) axes.show(layout());
         }
+        // 减少动态时论文不走路，直接就位，刻度也要跟着换
+        if (!away && marked !== layout()) axes.show((marked = layout()));
         if (stale) {
             const { scene, ...what } = picture();
             names.write(

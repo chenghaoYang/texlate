@@ -463,6 +463,24 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     ).toBeGreaterThan(0);
 });
 
+it("系统要求减少动态时，论文直接就位，年份刻度照样写出来", async () => {
+    await openDesk(atlasOf(57));
+    const years = () =>
+        [...document.querySelectorAll(".atlas-ticks span[data-on='1']")]
+            .map((el) => el.textContent)
+            .filter((name) => /^\d{4}$/.test(name));
+    const [meaning, time, citation] =
+        document.querySelectorAll<HTMLElement>(".atlas-lens button");
+    for (const lens of [time, citation]) {
+        lens.click();
+        await pass();
+        expect(years().length, lens.textContent).toBeGreaterThan(1);
+    }
+    meaning.click();
+    await pass();
+    expect(years()).toEqual([]);
+});
+
 it("换排列的途中一个字也不写，名字在路上就排好，到了马上写出来", async () => {
     lively();
     await openDesk(atlasOf(57));
