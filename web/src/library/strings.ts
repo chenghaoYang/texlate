@@ -43,6 +43,7 @@ export const s = pick(
         sort: "排序方式",
         sorts: {
             added: "最近添加",
+            kept: "最近存入",
             read: "最近阅读",
             published: "发表时间",
             title: "题目",
@@ -66,6 +67,7 @@ export const s = pick(
         page: (n: number) => `第 ${n} 页`,
         pageOf: (n: number, all: number) => `第 ${n} 页，共 ${all} 页`,
         pages: (n: number) => `${n} 页`,
+        outside: "未收入",
         fileOnly: "下载阅读",
         partly: "部分译文",
         queued: "排队中",
@@ -228,6 +230,7 @@ export const s = pick(
         sort: "Sort By",
         sorts: {
             added: "Date Added",
+            kept: "Date Saved",
             read: "Last Read",
             published: "Date Published",
             title: "Title",
@@ -250,6 +253,7 @@ export const s = pick(
         page: (n: number) => `Page ${n}`,
         pageOf: (n: number, all: number) => `Page ${n} of ${all}`,
         pages: (n: number) => (n === 1 ? "1 page" : `${n} pages`),
+        outside: "Not in Library",
         fileOnly: "Download to read",
         partly: "Partly translated",
         queued: "Waiting",
@@ -413,6 +417,9 @@ export const a = pick(
         openProgress: "查看进度",
         openReason: "查看原因",
         peek: "速览",
+        /** 选中的里面只有几篇还没收进来时，说清楚翻译的是哪几篇 */
+        translate: (n: number, all: number) =>
+            n < all ? `翻译未收入的 ${n} 篇` : n > 1 ? `翻译 ${n} 篇` : "翻译",
         stop: "停止翻译",
         rerun: "再翻译一次",
         rerunWith: "换个排版引擎…",
@@ -432,6 +439,7 @@ export const a = pick(
         ask: (n: number) => (n === 1 ? "就这篇提问" : `就这 ${n} 篇提问`),
         askShort: "提问",
         compareShort: "对比",
+        translateShort: "翻译",
         atlas: "在星图中查看",
         info: "显示简介",
         editions: "切换译本…",
@@ -463,6 +471,12 @@ export const a = pick(
         openProgress: "Show Progress",
         openReason: "Show What Happened",
         peek: "Quick Look",
+        translate: (n: number, all: number) =>
+            n < all
+                ? `Translate the ${n} Not in Library`
+                : n > 1
+                  ? `Translate ${n} Papers`
+                  : "Translate",
         stop: "Stop Translating",
         rerun: "Translate Again",
         rerunWith: "Try Another Engine…",
@@ -485,6 +499,7 @@ export const a = pick(
             n === 1 ? "Ask About This Paper" : `Ask About These ${n} Papers`,
         askShort: "Ask",
         compareShort: "Compare",
+        translateShort: "Translate",
         atlas: "Show in Atlas",
         info: "Get Info",
         editions: "Switch Edition…",

@@ -39,7 +39,7 @@ import {
 import { a, s } from "../library/strings";
 import { canStudy } from "../library/study";
 import Suggestion from "../library/Suggestion";
-import { trash } from "../library/trash";
+import { loadTrash, trash } from "../library/trash";
 import { measure, slim, spare } from "../library/upkeep";
 import { layout, LAYOUTS, zoom } from "../library/view";
 import { keepTime } from "../library/when";
@@ -71,7 +71,11 @@ export default function Tasks() {
     keepPlace(() => page, desk);
     onMount(() => {
         void taskStore.ensureFresh();
-        if (!settingsStore.serverMode()) void loadSaved();
+        if (!settingsStore.serverMode()) {
+            void loadSaved();
+            // 删掉的论文不算在「稍后读」里，要知道是哪些
+            void loadTrash().catch(() => {});
+        }
         onCleanup(actions.closeAll);
         onCleanup(edgeScroll(page));
         // 从别的页面回来时，方向键直接可用
@@ -330,7 +334,7 @@ export default function Tasks() {
                 when={taskStore.state.loaded || taskStore.state.loadError}
                 fallback={<div class="lib-waiting" aria-hidden="true" />}
             >
-                <Show when={desk.inScope().length}>
+                <Show when={desk.inScope().length || desk.outside().length}>
                     <FilterBar desk={desk} />
                 </Show>
                 <Show

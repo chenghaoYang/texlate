@@ -2,7 +2,7 @@
 // 论文库页：清单、搜索与筛选、选中与键盘、删除与找回、分组建议。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { closePeek, peek, savedPapers } from "../explore/papers";
+import { closePeek, peek } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
@@ -26,7 +26,6 @@ import {
     text,
     type,
 } from "./_librarypage";
-import { card } from "./_papers";
 import { flush } from "./_taskkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -453,19 +452,13 @@ describe("选中与键盘", () => {
     });
 
     it("S 加入稍后读，E 标为已读，都能撤销", async () => {
-        const { data } = await openLibrary({
+        const { data, saved } = await openLibrary({
             tasks: { a: { paper: reading() }, b: {} },
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:a", { saved: true })] });
         click("a");
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:a",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:a"]);
         expect(lastToast()).toBe("《A》加入稍后读");
         rightClick("a");
         expect(menuGroups()[1]).toContain("移出稍后读");
@@ -477,11 +470,10 @@ describe("选中与键盘", () => {
         await flush();
         expect(data.papers.a.finished).toBe(false);
         expect(data.papers.a.place?.section).toBe("方法");
-        expect(savedPapers().map(({ key }) => key)).toEqual(["task:a"]);
-        feedback.mockResolvedValue({ papers: [] });
+        expect(saved()).toEqual(["task:a"]);
         undo();
         await flush();
-        expect(savedPapers()).toEqual([]);
+        expect(saved()).toEqual([]);
     });
 
     it("G 打开分组名单，所在的组打着勾，选一个就移过去", async () => {
@@ -509,13 +501,10 @@ describe("选中与键盘", () => {
     });
 
     it("一篇没选时，空格、S、E、G 和删除作用于描着边的当前项", async () => {
-        const { data, trashed } = await openLibrary({
+        const { data, saved, trashed } = await openLibrary({
             groups: [group("g1", "视频理解")],
             tasks: four,
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:b", { saved: true })] });
         click("b");
         press("Escape");
         expect(picked()).toEqual([]);
@@ -526,10 +515,7 @@ describe("选中与键盘", () => {
         closePeek();
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:b",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:b"]);
         press("e");
         await flush();
         expect(data.papers.b.finished).toBe(true);

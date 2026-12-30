@@ -7,7 +7,14 @@ import { settingsStore } from "../stores/settings";
 import type { Command } from "../ui/commands";
 import { showMenu } from "../ui/menu";
 import { itemOf, readable } from "./desk";
-import { originalOf, titleOf, type Entry } from "./entries";
+import {
+    arxivOf,
+    inside,
+    originalOf,
+    titleOf,
+    type Entry,
+    type Item,
+} from "./entries";
 import { openTranslatedPdf } from "./files";
 import { createGroup, groupMenu, markRead } from "./filing";
 import { isKept, keep } from "./saved";
@@ -19,10 +26,11 @@ export type At = MouseEvent | Element;
 export const ASK_LIMIT = 12;
 
 /** 见 PaperCard.key */
-export const keyOf = (entry: Entry): string => `task:${entry.task.task_id}`;
+export const keyOf = ({ id, task }: Item): string =>
+    task ? `task:${task.task_id}` : id;
 
-export const askAbout = (entries: readonly Entry[], question?: string): void =>
-    navigate({ page: "ask", question, scope: entries.map(keyOf) });
+export const askAbout = (items: readonly Item[], question?: string): void =>
+    navigate({ page: "ask", question, scope: items.map(keyOf) });
 
 export function chooseGroup(entries: readonly Entry[], at: At): void {
     const anchor = at instanceof Element ? at : itemOf(entries[0].id);
@@ -38,29 +46,37 @@ export function chooseGroup(entries: readonly Entry[], at: At): void {
 const only = (test: unknown, command: () => Command): Command[] =>
     test ? [command()] : [];
 
-/** 每项是零或一条命令，零条表示眼下做不了；at 是菜单弹出的地方 */
-export function paperCommands(entries: readonly Entry[], at: () => At) {
-    const n = entries.length;
-    const one = n === 1 ? entries[0] : undefined;
+/**
+ * 每项是零或一条命令，零条表示眼下做不了；at 是菜单弹出的地方。归类、标为已读这些要有
+ * 译本，选中的里面有还没收进来的就不列。
+ */
+export function paperCommands(items: readonly Item[], at: () => At) {
+    const n = items.length;
+    const one = n === 1 ? items[0] : undefined;
+    const entries = inside(items);
+    const owned = entries.length === n;
     const task = one?.task;
     const ids = entries.map((entry) => entry.task.task_id);
     const canRead = entries.every(readable);
     const explore = !settingsStore.serverMode();
-    const kept = entries.every(isKept);
+    const kept = items.every(isKept);
     const mark = !entries.every((entry) => entry.paper?.finished);
-    const links = entries.flatMap(({ task }) =>
-        task.arxiv_id ? [`https://arxiv.org/abs/${task.arxiv_id}`] : [],
-    );
+    const links = items.flatMap((item) => {
+        const id = arxivOf(item);
+        return id ? [`https://arxiv.org/abs/${id}`] : [];
+    });
     return {
         keep: only(explore && canRead, () => ({
             id: "library.keep",
             label: kept ? a.unkeep : a.keep,
             icon: "bookmark",
             keys: "S",
+            // 都没有收进来时没有文件可删，删除键拿掉的就是这个记号
+            also: entries.length ? undefined : ["⌫"],
             aliases: ["save", "later", "收藏"],
-            run: () => void keep(entries, !kept),
+            run: () => void keep(items, !kept),
         })),
-        read: only(canRead, () => ({
+        read: only(owned && canRead, () => ({
             id: "library.read",
             label: mark ? a.markRead : a.markUnread,
             icon: "check",
@@ -68,7 +84,7 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
             aliases: ["archive", "done", "归档", "读完"],
             run: () => void markRead(ids, mark),
         })),
-        group: only(true, () => ({
+        group: only(owned, () => ({
             id: "library.group",
             label: a.moveTo,
             icon: "folder",
@@ -95,9 +111,9 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
             icon: "ask",
             disabled: n > ASK_LIMIT,
             aliases: ["ask", "提问"],
-            run: () => askAbout(entries),
+            run: () => askAbout(items),
         })),
-        atlas: only(explore && canRead && one, () => ({
+        atlas: only(explore && canRead && task, () => ({
             id: "library.atlas",
             label: a.atlas,
             icon: "atlas",

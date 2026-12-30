@@ -18,7 +18,7 @@ import { cardOf } from "./card";
 import CoverItem from "./CoverItem";
 import { drawnCover, itemId, type Desk } from "./desk";
 import { dragStack } from "./dragStack";
-import { titleOf, type Entry } from "./entries";
+import { titleOf, type Item } from "./entries";
 import { isWalkKey } from "./gridNav";
 import { bindMarquee } from "./marquee";
 import { createNearby, firstWhere } from "./nearby";
@@ -143,9 +143,9 @@ export default function Collection(props: {
         ),
     );
 
-    const entryAt = (e: Event): Entry | undefined => {
+    const itemAt = (e: Event): Item | undefined => {
         const el = (e.target as Element).closest<HTMLElement>("[data-paper]");
-        return el ? desk.entry(el.dataset.paper!) : undefined;
+        return el ? desk.item(el.dataset.paper!) : undefined;
     };
     const control = (e: Event) =>
         (e.target as Element).closest<HTMLElement>("button, a");
@@ -156,37 +156,37 @@ export default function Collection(props: {
 
     // 按下就选中，和访达一样；已在选中里的先不动，免得刚要拖动一批就散了
     const press = (e: PointerEvent) => {
-        const entry = entryAt(e);
-        if (!entry || e.button !== 0 || control(e)) return;
+        const item = itemAt(e);
+        if (!item || e.button !== 0 || control(e)) return;
         if (e.pointerType === "touch") return;
         const now = desk.selection();
-        if (e.metaKey) choose(toggle(now, entry.id));
-        else if (e.shiftKey) choose(extendTo(now, entry.id, desk.ids()));
-        else if (!now.picked.has(entry.id)) choose(pickOne(entry.id));
+        if (e.metaKey) choose(toggle(now, item.id));
+        else if (e.shiftKey) choose(extendTo(now, item.id, desk.ids()));
+        else if (!now.picked.has(item.id)) choose(pickOne(item.id));
     };
     const click = (e: MouseEvent) => {
-        const entry = entryAt(e);
-        if (!entry) return;
+        const item = itemAt(e);
+        if (!item) return;
         const button = control(e);
         if (button) {
             // 焦点还给清单，否则接着按空格是再按一次这个按钮
             list.focus({ preventScroll: true });
             if ("menu" in button.dataset) {
                 e.stopPropagation();
-                openMenu(entry, button);
+                openMenu(item, button);
             } else if ("keep" in button.dataset)
-                void keep([entry], !isKept(entry));
+                void keep([item], !isKept(item));
             return;
         }
         if ((e as PointerEvent).pointerType === "touch") {
-            actions.open(entry);
+            actions.open(item);
             return;
         }
         if (!e.metaKey && !e.shiftKey && desk.selection().picked.size > 1)
-            choose(pickOne(entry.id));
+            choose(pickOne(item.id));
     };
-    const openMenu = (entry: Entry, at: MouseEvent | Element) => {
-        if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
+    const openMenu = (item: Item, at: MouseEvent | Element) => {
+        if (!desk.selection().picked.has(item.id)) choose(pickOne(item.id));
         showMenu(
             at,
             at instanceof Element
@@ -196,15 +196,15 @@ export default function Collection(props: {
     };
 
     const drag = (e: DragEvent) => {
-        const entry = entryAt(e);
-        if (!entry || !e.dataTransfer) return;
-        if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
+        const item = itemAt(e);
+        if (!item || !e.dataTransfer) return;
+        if (!desk.selection().picked.has(item.id)) choose(pickOne(item.id));
         const picked = desk.picked();
         dragPapers(e, picked.map(cardOf));
-        const others = picked.filter((other) => other !== entry);
+        const others = picked.filter((other) => other !== item);
         dragStack(
             e,
-            [entry, ...others].flatMap(({ id }) => drawnCover(id) ?? []),
+            [item, ...others].flatMap(({ id }) => drawnCover(id) ?? []),
             picked.length,
         );
         // 截图之后再变淡，否则拖着的也是淡的
@@ -274,19 +274,19 @@ export default function Collection(props: {
             onPointerDown={press}
             onClick={click}
             onDblClick={(e) => {
-                const entry = entryAt(e);
-                if (entry && !control(e)) actions.open(entry);
+                const item = itemAt(e);
+                if (item && !control(e)) actions.open(item);
             }}
             onAuxClick={(e) => {
-                const entry = entryAt(e);
-                if (e.button === 1 && entry)
-                    window.open(`#/reader/${entry.task.task_id}`, "_blank");
+                const task = itemAt(e)?.task;
+                if (e.button === 1 && task)
+                    window.open(`#/reader/${task.task_id}`, "_blank");
             }}
             onContextMenu={(e) => {
-                const entry = entryAt(e);
-                if (!entry) return;
+                const item = itemAt(e);
+                if (!item) return;
                 e.preventDefault();
-                openMenu(entry, e);
+                openMenu(item, e);
             }}
             onDragStart={drag}
             onDragEnd={() => setDragging(false)}
@@ -295,7 +295,7 @@ export default function Collection(props: {
             <For each={desk.sections().map((section) => section.key)}>
                 {(key) => {
                     const section = () =>
-                        desk.sections().find((item) => item.key === key);
+                        desk.sections().find((other) => other.key === key);
                     return (
                         <Show when={section()}>
                             {(at) => (
@@ -321,7 +321,7 @@ export default function Collection(props: {
                                     <div class="lib-grid">
                                         <For each={at().ids}>
                                             {(id) => (
-                                                <Item
+                                                <Cell
                                                     id={id}
                                                     desk={desk}
                                                     layout={props.layout}
@@ -343,7 +343,7 @@ export default function Collection(props: {
     );
 }
 
-function Item(props: {
+function Cell(props: {
     id: string;
     desk: Desk;
     layout: Layout;
@@ -355,21 +355,17 @@ function Item(props: {
     lit: boolean;
 }) {
     const { desk } = props;
-    const shown = () => (props.near ? desk.entry(props.id) : undefined);
+    const shown = () => (props.near ? desk.item(props.id) : undefined);
     const spoken = () => {
-        const entry = shown();
+        const item = shown();
         return (
-            entry &&
-            spokenOf(
-                entry,
-                titleOf(entry),
-                groupOf(entry.paper?.group_id)?.name,
-            )
+            item &&
+            spokenOf(item, titleOf(item), groupOf(item.paper?.group_id)?.name)
         );
     };
-    const item = (entry: () => Entry) => ({
-        get entry() {
-            return entry();
+    const about = (item: () => Item) => ({
+        get item() {
+            return item();
         },
         get query() {
             return desk.query();
@@ -391,12 +387,12 @@ function Item(props: {
             draggable="true"
         >
             <Show when={shown()}>
-                {(entry) => (
+                {(item) => (
                     <Show
                         when={props.layout === "covers"}
-                        fallback={<RowItem {...item(entry)} />}
+                        fallback={<RowItem {...about(item)} />}
                     >
-                        <CoverItem {...item(entry)} />
+                        <CoverItem {...about(item)} />
                     </Show>
                 )}
             </Show>

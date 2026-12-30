@@ -14,14 +14,14 @@ import { lookAround } from "../paper/roam";
 import { navigate, navSeq, route } from "../router";
 import { touched } from "../stores/undo";
 import { cardOf } from "./card";
-import { publishedOf, stateOf, type Entry } from "./entries";
-import { passes, tagsOf, textOf, textsOf, type Tag } from "./filters";
+import { monthOf, stateOf, type Entry, type Item } from "./entries";
+import { cardText, passes, tagsOf, textOf, textsOf, type Tag } from "./filters";
 import { rowsOf, walk, type Walk } from "./gridNav";
-import { isKept } from "./saved";
+import { isKept, keptOrder, outsiders } from "./saved";
 import { NOTHING, pickOne, settle, type Selection } from "./selection";
 import { entries, groupOf, REVIEW, shelf, states, UNFILED } from "./shelf";
 import { month, s } from "./strings";
-import { arrange, sort, type Sort } from "./view";
+import { arrange, sort, type Order, type Sort } from "./view";
 
 const FLASH_MS = 700;
 
@@ -42,8 +42,23 @@ export interface Section {
     ids: string[];
 }
 
+/** 按分组或发表时间排时，这一篇在哪一段 */
+function headOf(item: Item, by: Order): Omit<Section, "ids"> {
+    if (by === "published") {
+        const key = monthOf(item);
+        return { key, title: key ? month(key) : s.noDate };
+    }
+    if (!item.task) return { key: "outside", title: s.outside };
+    const group = groupOf(item.paper?.group_id);
+    return group
+        ? { key: group.id, title: group.name, hue: group.hue }
+        : { key: UNFILED, title: s.unfiled };
+}
+
 export const readable = (entry: Entry): boolean =>
     /^(unread|reading|finished)$/.test(stateOf(entry));
+/** 速览里有内容可看：译好的，和还没收进来的 */
+const viewable = (item: Item): boolean => !item.task || readable(item);
 
 const same = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && a.every((id, i) => id === b[i]);
@@ -77,34 +92,37 @@ export function createDesk() {
                 : (paper?.group_id ?? UNFILED) === group,
         );
     });
+    /** 「稍后读」里还没收进来的。它们不属于任何分组，看整个论文库时才有 */
+    const outside = createMemo(() => (scope() ? [] : outsiders()));
     const words = createMemo(() => searchWords(query()));
     const searching = createMemo(() => words().length > 0);
+    const wordsIn = (item: Item): string[] =>
+        item.task
+            ? textsOf(item, textOf(item, groupOf(item.paper?.group_id)?.name))
+            : [cardText(item.card)];
     /** 每篇能搜到的文字。开始搜索时备好，之后每敲一个字只是在里面找 */
     const texts = createMemo(
         () =>
             new Map(
-                (searching() ? entries() : []).map((entry) => [
-                    entry.id,
-                    textsOf(
-                        entry,
-                        textOf(entry, groupOf(entry.paper?.group_id)?.name),
-                    ),
-                ]),
+                (searching() ? [...entries(), ...outside()] : []).map(
+                    (item) => [item.id, wordsIn(item)],
+                ),
             ),
     );
-    const found = createMemo(() => {
-        if (!searching()) return inScope();
-        const [all, wanted] = [texts(), words()];
-        return inScope().filter(({ id }) =>
-            all.get(id)?.some((text) => hasWords(text, wanted)),
+    const found = createMemo<readonly Item[]>(() => {
+        const all = [...inScope(), ...outside()];
+        if (!searching()) return all;
+        const [text, wanted] = [texts(), words()];
+        return all.filter(({ id }) =>
+            text.get(id)?.some((one) => hasWords(one, wanted)),
         );
     });
     const tagged = createMemo(() => {
         const now = states();
         return new Map(
-            entries().map((entry) => [
-                entry.id,
-                tagsOf(entry, now.get(entry.id)!, isKept(entry)),
+            [...entries(), ...outside()].map((item) => [
+                item.id,
+                tagsOf(item, now.get(item.id), isKept(item)),
             ]),
         );
     });
@@ -119,23 +137,34 @@ export function createDesk() {
     const rank = createMemo(
         () => new Map(shelf.groups.map((group, index) => [group.id, index])),
     );
-    /** 已经在看某一组时，按分组排没有意义，改按添加时间 */
-    const order = (): Sort =>
-        scope() && sort.get() === "group" ? "added" : sort.get();
+    /** 正在看「稍后读」 */
+    const later = () => tags().has("saved");
+    /** 选了这一种时实际怎么排：已经在看某一组，按分组排就没有意义 */
+    const orderBy = (by: Sort): Order => {
+        const actual = by === "group" && scope() ? "added" : by;
+        return actual === "added" && later() ? "kept" : actual;
+    };
+    const order = (): Order => orderBy(sort.get());
     const shown = createMemo(() => {
         const [all, wanted, at] = [tagged(), tags(), rank()];
         return arrange(
-            wanted.size
-                ? found().filter(({ id }) => passes(all.get(id)!, wanted))
-                : found(),
+            found().filter(
+                (item) =>
+                    (item.task || later()) && passes(all.get(item.id)!, wanted),
+            ),
             order(),
-            ({ paper }) => at.get(paper?.group_id ?? "") ?? at.size,
+            {
+                group: ({ task, paper }) =>
+                    at.get(paper?.group_id ?? "") ??
+                    (task ? at.size : at.size + 1),
+                kept: later() ? keptOrder() : () => 0,
+            },
         );
     });
     const byId = createMemo(
-        () => new Map(shown().map((entry) => [entry.id, entry])),
+        () => new Map(shown().map((item) => [item.id, item])),
     );
-    const ids = createMemo(() => shown().map((entry) => entry.id), [], {
+    const ids = createMemo(() => shown().map((item) => item.id), [], {
         equals: same,
     });
 
@@ -146,25 +175,10 @@ export function createDesk() {
         if (!split || shown().length < 2)
             return [{ key: "", title: "", ids: ids() }];
         const out: Section[] = [];
-        for (const entry of shown()) {
-            const group = groupOf(entry.paper?.group_id);
-            const key =
-                by === "group"
-                    ? (group?.id ?? UNFILED)
-                    : publishedOf(entry.task);
-            if (out.at(-1)?.key !== key)
-                out.push({
-                    key,
-                    title:
-                        by === "group"
-                            ? (group?.name ?? s.unfiled)
-                            : key
-                              ? month(key)
-                              : s.noDate,
-                    hue: by === "group" ? group?.hue : undefined,
-                    ids: [],
-                });
-            out.at(-1)!.ids.push(entry.id);
+        for (const item of shown()) {
+            const head = headOf(item, by);
+            if (out.at(-1)?.key !== head.key) out.push({ ...head, ids: [] });
+            out.at(-1)!.ids.push(item.id);
         }
         return out;
     });
@@ -275,45 +289,47 @@ export function createDesk() {
         column = Math.max(0, at) % columns();
     };
 
-    /** 第几项；还不能读的不算 */
-    const readableAt = (index: number): Entry | undefined => {
-        const entry = byId().get(ids()[index]);
-        return entry && readable(entry) ? entry : undefined;
+    /** 第几项；速览里没有内容可看的不算 */
+    const viewableAt = (index: number): Item | undefined => {
+        const item = byId().get(ids()[index]);
+        return item && viewable(item) ? item : undefined;
     };
-    /** 往一个方向走，跳过还不能读的 */
+    /** 往一个方向走，跳过没有内容可看的 */
     const onward = (key: string, from: Walk): Walk | undefined => {
         let to = next(key, from);
-        while (to && !readableAt(to.index)) to = next(key, to);
+        while (to && !viewableAt(to.index)) to = next(key, to);
         return to;
     };
     const step: Step = (key) => {
         const to = onward(key, cursor());
-        const entry = to && readableAt(to.index);
-        if (!entry) return undefined;
+        const item = to && viewableAt(to.index);
+        if (!item) return undefined;
         column = to.column;
-        setSelection(pickOne(entry.id));
-        reveal(entry.id);
-        return { paper: cardOf(entry), origin: coverElement(entry.id) };
+        setSelection(pickOne(item.id));
+        reveal(item.id);
+        return { paper: cardOf(item), origin: coverElement(item.id) };
     };
     step.near = () =>
         lookAround(
             cursor().index,
             (index, key) => onward(key, { index, column })?.index,
         ).flatMap((index) => {
-            const entry = readableAt(index);
-            return entry ? [cardOf(entry)] : [];
+            const item = viewableAt(index);
+            return item ? [cardOf(item)] : [];
         });
-    const peek = (entry: Entry) =>
-        peekPaper(cardOf(entry), coverElement(entry.id), step);
+    const peek = (item: Item) =>
+        peekPaper(cardOf(item), coverElement(item.id), step);
 
     const [lit, setLit] = createSignal<ReadonlySet<string>>(new Set());
     /** 撤销之后让受影响的那几篇回到眼前并亮一下 */
-    const flash = (tasks: readonly string[]) => {
-        const moved = new Set(tasks);
+    const flash = (about: readonly string[]) => {
+        const moved = new Set(about);
         const now = new Set(
             shown()
-                .filter(({ editions }) =>
-                    editions.some((task) => moved.has(task.task_id)),
+                .filter(
+                    ({ id, editions }) =>
+                        moved.has(id) ||
+                        editions?.some((task) => moved.has(task.task_id)),
                 )
                 .map(({ id }) => id),
         );
@@ -339,12 +355,13 @@ export function createDesk() {
         clearFilters,
         all: entries,
         inScope,
-        found,
+        outside,
         counts,
         order,
+        orderBy,
         sections,
         ids,
-        entry: (id: string) => byId().get(id),
+        item: (id: string) => byId().get(id),
         selection,
         select: (next: Selection) => void setSelection(next),
         picked,

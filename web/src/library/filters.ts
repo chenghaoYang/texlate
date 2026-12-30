@@ -1,9 +1,9 @@
 // 筛选：几种状态之间是「或」，其余条件之间是「且」，再与搜索词、分组同时成立。
 
 import { unwrap } from "solid-js/store";
-import type { LibrarySection } from "../api/client";
+import type { LibrarySection, PaperCard } from "../api/client";
 import { hasWords, searchText, searchWords, taskText } from "../library";
-import type { Entry, State } from "./entries";
+import type { Entry, Item, State } from "./entries";
 
 export const STATES = [
     "reading",
@@ -15,11 +15,15 @@ export const STATES = [
 export const MARKS = ["saved", "editions"] as const;
 export type Tag = (typeof STATES)[number] | (typeof MARKS)[number];
 
-/** 一篇满足哪几个条件 */
-export const tagsOf = (entry: Entry, state: State, saved: boolean): Tag[] => [
-    state === "file" ? "unread" : state,
+/** 一篇满足哪几个条件；还没收进来的没有状态 */
+export const tagsOf = (
+    { editions }: Item,
+    state: State | undefined,
+    saved: boolean,
+): Tag[] => [
+    ...(state ? [state === "file" ? ("unread" as const) : state] : []),
     ...(saved ? (["saved"] as const) : []),
-    ...(entry.editions.length > 1 ? (["editions"] as const) : []),
+    ...(editions && editions.length > 1 ? (["editions"] as const) : []),
 ];
 
 export function passes(own: readonly Tag[], wanted: ReadonlySet<Tag>): boolean {
@@ -53,6 +57,20 @@ export function textOf({ paper }: Entry, group = ""): string {
 export const textsOf = (entry: Entry, text: string): string[] =>
     entry.editions.map((task) =>
         taskText(task, `${task.target_lang ?? ""} ${text}`),
+    );
+
+/** 还没收进来的，名片上的字都能搜 */
+export const cardText = (card: PaperCard): string =>
+    searchText(
+        [
+            card.title,
+            card.title_zh,
+            card.arxiv_id,
+            ...card.authors,
+            ...card.topics,
+            card.summary,
+            card.abstract,
+        ].join(" "),
     );
 
 /** 任一译本符合就算这篇符合，因此按模型名也能搜到 */

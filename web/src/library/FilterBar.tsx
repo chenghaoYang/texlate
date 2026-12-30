@@ -63,8 +63,8 @@ export default function FilterBar(props: { desk: Desk }) {
                         SORTS.filter(
                             (by) => by !== "group" || !desk.scope(),
                         ).map((by) => ({
-                            label: s.sorts[by],
-                            checked: desk.order() === by,
+                            label: s.sorts[desk.orderBy(by)],
+                            checked: desk.order() === desk.orderBy(by),
                             run: () => sort.set(by),
                         })),
                     )
