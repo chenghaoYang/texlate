@@ -73,7 +73,9 @@ export function tableWith(
     gaps.push({ before: rows.length, rows: 2 });
     return {
         kind: "table",
+        name: null,
         number: "6",
+        caption: null,
         table: {
             type: "table",
             id: "tab6",
