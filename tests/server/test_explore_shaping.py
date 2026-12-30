@@ -91,7 +91,8 @@ class TestFields:
         got = check(type="lines", title="t", series=series, strict=False)
         assert got.block is not None
         (line,) = got.block.series
-        assert (line.name, [point.x for point in line.points]) == ("7", [1.0, "2"])
+        assert (line.name, [point.x for point in line.points]) == ("7", [1.0, 2.0])
+        assert got.block.x_scale == "linear"
 
     def test_a_number_written_with_its_unit_is_still_a_number(self) -> None:
         got = bars({"value": "71.2%"}, {"value": "≈ 85.4 %"}, {"value": "2,024"})
@@ -132,6 +133,174 @@ class TestFields:
         alone = check(type="prose", text="一句[1]。", cites=cites[1])
         assert alone.block is not None
         assert [cite.page for cite in iter_cites(alone.block)] == [1]
+
+
+class TestUnits:
+    """带着单位写的数换算到同一个单位再画，长短才成比例。"""
+
+    @pytest.mark.parametrize(
+        ("items", "unit", "values"),
+        [
+            ([{"value": "1.2M"}, {"value": "800K"}], "M", [1.2, 0.8]),
+            ([{"value": "12 ms"}, {"value": "1.5 s"}], "ms", [12, 1500]),
+            ([{"value": "~100 min"}, {"value": "1.5 h"}], "min", [100, 90]),
+            ([{"value": "71.2 ± 0.3%"}, {"value": 85.4}], "%", [71.2, 85.4]),
+            ([{"value": 0}, {"value": "32K"}, {"value": "1M"}], "K", [0, 32, 1000]),
+            (
+                [{"value": 1.2, "unit": "M"}, {"value": 800, "unit": "K"}],
+                "M",
+                [1.2, 0.8],
+            ),
+        ],
+        ids=["倍数", "时间", "除不尽的时间", "百分数", "零不用写单位", "每项自带单位"],
+    )
+    def test_bars_written_in_different_units_stay_in_proportion(
+        self, items: list[dict[str, Any]], unit: str, values: list[float]
+    ) -> None:
+        got = bars(*items, strict=False)
+        assert got.block is not None
+        assert (got.block.unit, got.garbled) == (unit, 0)
+        assert [bar.value for bar in got.block.items] == values
+
+    @pytest.mark.parametrize(
+        ("unit", "items", "values"),
+        [
+            ("ms", [12, "1.5 s"], [12, 1500]),
+            ("词元", ["32K", "1M tokens"], [32_000]),
+            ("美元/百万词元", ["$1.20", 0.35], [1.2, 0.35]),
+            ("M 参数", ["1.2M", "800K"], [1.2, 0.8]),
+        ],
+    )
+    def test_the_unit_already_stated_is_the_one_used(
+        self, unit: str, items: list[Any], values: list[float]
+    ) -> None:
+        got = bars(*({"value": each} for each in [*items, 7]), unit=unit, strict=False)
+        assert got.block is not None
+        assert got.block.unit == unit
+        # 没带单位的 7 就是这个单位的；数着别的东西的不算。
+        assert [bar.value for bar in got.block.items] == [*values, 7]
+        assert got.garbled == len(items) - len(values)
+
+    @pytest.mark.parametrize(
+        ("items", "values"),
+        [
+            (["71.2%", "1.2M", "85.4%"], [71.2, 85.4]),
+            (["35 tok/s", "1,200 tok/min", "20 tok/s"], [35, 20]),
+            (["32K", 500, "64K"], [32, 64]),
+            (["12 ms", 1.5, "20 ms"], [12, 20]),
+            (["71.2%", 0.65, "85.4%"], [71.2, 85.4]),
+            ([800, 900, "1.2M"], [800, 900]),
+        ],
+        ids=[
+            "种类不同",
+            "每秒和每分钟",
+            "不知是不是 500K",
+            "不知是秒还是毫秒",
+            "0.65 可能指 65%",
+            "多数没写单位",
+        ],
+    )
+    def test_a_number_that_cannot_be_converted_is_left_out(
+        self, items: list[Any], values: list[float]
+    ) -> None:
+        got = bars(*({"value": each} for each in items), strict=False)
+        assert got.block is not None
+        assert [bar.value for bar in got.block.items] == values
+        assert got.garbled == 1
+
+    def test_each_axis_of_a_scatter_has_its_own_unit(self) -> None:
+        points = [
+            {"label": "a", "x": "32K", "y": "12 ms", "size": "7B"},
+            {"label": "b", "x": "1M", "y": "1.5 s", "size": "700M"},
+        ]
+        labels = {"x_label": "上下文长度", "y_label": "延迟（越低越好）"}
+        got = check(type="scatter", title="t", points=points, **labels, strict=False)
+        assert got.block is not None
+        assert [(at.x, at.y) for at in got.block.points] == [(32e3, 12), (1e6, 1500)]
+        assert [at.size for at in got.block.points] == [7, 0.7]
+        # 刻度自己会写成 32K、1M；毫秒要写在轴名里才知道。
+        assert got.block.x_label == "上下文长度"
+        assert got.block.y_label == "延迟 (越低越好, ms)"
+
+    def test_a_point_whose_size_cannot_be_read_is_not_drawn(self) -> None:
+        points = [{"label": "a", "x": n, "y": n, "size": n * 10} for n in (1, 2)]
+        odd = {"label": "b", "x": 3, "y": 3, "size": "很大"}
+        labels = {"x_label": "a", "y_label": "b"}
+        got = check(
+            type="scatter", title="t", points=[*points, odd], **labels, strict=False
+        )
+        assert got.block is not None
+        assert [at.size for at in got.block.points] == [10, 20]
+        assert got.garbled == 1
+
+    def test_curves_with_units_of_their_own_share_one_axis(self) -> None:
+        series = [
+            {
+                "name": "a",
+                "unit": "ms",
+                "points": [{"x": 1, "y": 12}, {"x": 2, "y": 9}],
+            },
+            {"name": "b", "points": [{"x": 1, "y": "1.5 s"}, {"x": 2, "y": "1 s"}]},
+        ]
+        got = check(
+            type="lines", title="t", y_label="延迟", series=series, strict=False
+        )
+        assert got.block is not None
+        assert got.block.y_label == "延迟 (ms)"
+        heights = [[point.y for point in line.points] for line in got.block.series]
+        assert heights == [[12, 9], [1500, 1000]]
+
+    def test_a_grid_is_converted_and_a_dash_means_empty(self) -> None:
+        names = {"x_labels": ["a", "b"], "y_labels": ["c", "d"]}
+        values = [["1.2M", "800K"], ["-", "N/A"]]
+        got = check(type="heatmap", title="t", values=values, **names, strict=False)
+        assert got.block is not None
+        assert got.block.values == [[1.2, 0.8], [None, None]]
+        assert (got.block.unit, got.garbled) == ("M", 0)
+        values = [["1.2M", 500], ["800K", 1.5]]
+        got = check(type="heatmap", title="t", values=values, **names, strict=False)
+        assert got.block is not None
+        assert got.block.values == [[1.2, None], [0.8, None]]
+        assert got.garbled == len([500, 1.5])
+
+    def test_a_formula_only_goes_by_the_unit_stated(self) -> None:
+        """公式按哪个单位写的，看不出来就不画。"""
+        spans = {"min": "1K", "max": "128K", "step": "1K", "value": "32K"}
+        outputs = [{"id": "c", "label": "成本", "expr": "n * 2"}]
+
+        def explorer(**unit: str) -> Checked:
+            inputs = [{"id": "n", "label": "词元数", **spans, **unit}]
+            return check(type="explorer", title="t", inputs=inputs, outputs=outputs)
+
+        got = explorer(unit="词元").block
+        assert got is not None
+        (item,) = got.inputs
+        assert (item.min, item.max, item.value) == (1e3, 128e3, 32e3)
+        assert explorer().block is None
+
+    def test_a_converted_number_still_matches_its_quote(self) -> None:
+        quote = "Latency is 1.5 s at batch size 8 and 12 ms at batch size 64."
+        cite = Cite(paper=PAPER, page=1, quote=quote, found=True)
+        sources = replace(
+            SOURCES, papers={PAPER: Pages({1: quote})}, evidence={"E1": cite}
+        )
+        points = [{"x": 8, "y": "1.5 s"}, {"x": 64, "y": "12 ms"}]
+        curve = {"type": "lines", "title": "t", "y_label": "延迟", "cite": "E1"}
+        got = check_block(
+            curve | {"series": [{"name": "a", "points": points}]}, sources
+        )
+        assert got.block is not None
+        assert [at.y for at in got.block.series[0].points] == [1500, 12]
+        assert got.block.cite is not None
+        assert got.block.cite.numbers
+        spots = [each | {"label": "a", "cite": "E1"} for each in points]
+        labels = {"x_label": "批大小", "y_label": "延迟"}
+        plot = check_block(
+            {"type": "scatter", "title": "t", "points": spots, **labels}, sources
+        )
+        assert plot.block is not None
+        said = plot.block.points[0].cite.said[-1]
+        assert (said.text, said.written, said.why) == ("1500 ms", "1.5 s", "")
 
 
 class TestTables:

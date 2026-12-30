@@ -142,14 +142,17 @@ function spiral(scene: Scene): Composition {
     const start = dice.between(0, Math.PI * 2);
     /** 半径随转过的角度增长，外圈的间距比里圈大 */
     const far = (angle: number) => reach * (angle / end) ** 1.25;
+    // 每转一圈取几个点；大卡片上点少了看得出折角
+    const round = coarse ? 44 : 140;
+    const tip = round * 0.2;
     const opening = (u: number, margin: number) => {
-        const count = Math.round(turns * 44);
+        const count = Math.round(turns * round);
         const side = (sign: 1 | -1): Point[] =>
             Array.from({ length: count + 1 }, (_, i) => {
                 const angle = end * (0.06 + 0.94 * (i / count));
                 const gap = far(angle) - far(Math.max(0, angle - Math.PI * 2));
                 // 两头收尖
-                const taper = Math.min(1, (count - i) / 9, (i + 2) / 9);
+                const taper = Math.min(1, (count - i) / tip, i / tip + 0.22);
                 const half =
                     gap * 0.36 * (0.24 + 0.76 * u) * taper - margin * 0.5;
                 const r = far(angle) - gap * 0.42 + sign * Math.max(0, half);

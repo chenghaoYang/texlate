@@ -59,6 +59,7 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
     };
     const cites = {
         citeMeta: store.citeMeta,
+        citeLookUp: store.citeLookUp,
         citeKept: (key: string) => keptRefs.isKept(key),
         onToggleKeep: (key: string, what: KeptRef) =>
             keptRefs.toggle(store.taskId(), key, what),

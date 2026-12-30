@@ -34,11 +34,14 @@ import { perform } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
-import { arrange, columnsFor } from "./arrange";
+import { isHidden } from "../papers";
+import { arrange, columnsFor, type Span } from "./arrange";
 import Blank from "./Blank";
 import End, { toSettings } from "./End";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
+import LeadCard from "./LeadCard";
+import { leadsOf, sameLeads, standing, without, type Lead } from "./leads";
 import Notice from "./Notice";
 import Shelves from "./Shelves";
 import StoryCard from "./StoryCard";
@@ -47,6 +50,9 @@ import { dayText, localDate, monthText, s } from "./strings";
 import "./today.css";
 
 const INVITE = { id: "invite", format: "invite" } as const;
+type Card = Story | Lead | typeof INVITE;
+const isStory = (card: Card): card is Story =>
+    card.format !== "invite" && card.format !== "lead";
 /** 说明卡排在第几张 */
 const INVITE_AT = 2;
 const DECLINED = "texlate-today-declined";
@@ -80,12 +86,27 @@ export default function TodayPage() {
     const [declined, setDeclined] = createSignal(remembered());
     const busy = () => issue.job().status === "running";
     const stories = createMemo(() => issue.shown()?.stories ?? []);
-    // 换上另一期时从头看起
+    /** 这一期是在眼前等出来的，不是打开时就有的 */
+    const awaited = createMemo<boolean>(
+        (before) =>
+            issue.shown() || issue.blank() === "waiting" ? before : true,
+        false,
+    );
+    // 换上另一期时从头看起；等的时候按的那个按钮已经不在，键盘接着落到第一张卡上
     const built = createMemo(() => issue.shown()?.built_at);
     createEffect(
-        on(built, (now, before) => now && before && main.scrollTo({ top: 0 }), {
-            defer: true,
-        }),
+        on(
+            built,
+            (now, before) => {
+                if (!now || !(before || awaited())) return;
+                main.scrollTo({ top: 0 });
+                if (before || document.activeElement !== document.body) return;
+                main.querySelector<HTMLElement>(".story-open")?.focus({
+                    preventScroll: true,
+                });
+            },
+            { defer: true },
+        ),
     );
     /** 故事里的论文随故事定下来，书架换了也不重画 */
     const cast = createMemo(on(stories, () => issue.shown()?.papers ?? {}));
@@ -168,8 +189,28 @@ export default function TodayPage() {
             behavior: calmMotion() ? "auto" : "smooth",
         });
     });
+    /** 一则故事都没有的一期由几篇论文打头。排定以后书架换了、多了，眼前这几张也不动 */
+    const chosen = createMemo<{ of?: number; leads: Lead[] }>(
+        (before) => {
+            const edition = issue.shown();
+            if (!edition || edition.stories.length) return { leads: [] };
+            const of = edition.built_at;
+            return before.of === of ? before : { of, leads: leadsOf(edition) };
+        },
+        { leads: [] },
+    );
+    const leads = createMemo<Lead[]>(
+        () => {
+            const edition = issue.shown();
+            const { leads } = chosen();
+            return edition ? standing(leads, edition, isHidden) : leads;
+        },
+        [],
+        { equals: sameLeads },
+    );
     const cards = createMemo(() => {
-        const list: (Story | typeof INVITE)[] = [...stories()];
+        if (leads().length) return leads();
+        const list: Card[] = [...stories()];
         if (list.length && inviting())
             list.splice(Math.min(INVITE_AT, list.length), 0, INVITE);
         return list;
@@ -179,7 +220,7 @@ export default function TodayPage() {
     const order = createMemo(() =>
         layout()
             .flat()
-            .flatMap(({ item }) => (item.format === "invite" ? [] : item)),
+            .flatMap(({ item }) => (isStory(item) ? item : [])),
     );
 
     // ---------------------------------------------------------- 打开故事
@@ -256,6 +297,14 @@ export default function TodayPage() {
 
     // ---------------------------------------------------------- 工具与命令
 
+    /** 除了眼前这一期，还有别的可看 */
+    const others = () =>
+        issue
+            .dates()
+            .some((date) => date !== (issue.shown()?.date ?? localDate()));
+    /** 论文库还排不出一期时，重新编排也没有结果 */
+    const bare = () =>
+        !issue.shown() && ["empty", "few"].includes(issue.blank());
     const visit = (date: string) => {
         const other = date !== issue.shown()?.date;
         if (other && date === issue.fresh()?.date) return issue.turn();
@@ -340,13 +389,37 @@ export default function TodayPage() {
                       id: "today-past",
                       label: s.past,
                       icon: "history",
-                      disabled: !issue.dates().length,
+                      disabled: !others(),
                       children: pastItems,
                       run: () => {},
                   },
               ],
     }));
     const focus = paperFocus();
+
+    const cardFor = (item: Card, span: Span) => {
+        if (item.format === "invite")
+            return (
+                <Invite
+                    span={span}
+                    agents={agents() ?? []}
+                    onAccept={accept}
+                    onDecline={() => decline(true)}
+                />
+            );
+        if (item.format === "lead")
+            return <LeadCard paper={item.paper} span={span} />;
+        return (
+            <ErrorBoundary fallback={(error) => lose(item, error)}>
+                <StoryCard
+                    story={item}
+                    papers={papersOf(item)}
+                    span={span}
+                    onOpen={() => open(item.id)}
+                />
+            </ErrorBoundary>
+        );
+    };
 
     return (
         <div class="today-stage">
@@ -412,7 +485,7 @@ export default function TodayPage() {
                                     class="ui-icon"
                                     aria-label={s.past}
                                     title={s.past}
-                                    disabled={!issue.dates().length}
+                                    disabled={!others()}
                                     onClick={(e) =>
                                         showMenu(e.currentTarget, pastMenu())
                                     }
@@ -424,7 +497,7 @@ export default function TodayPage() {
                                     class="ui-icon"
                                     aria-label={s.rebuild}
                                     title={s.rebuild}
-                                    disabled={!issue.ready()}
+                                    disabled={!issue.ready() || bare()}
                                     onClick={(e) =>
                                         showMenu(e.currentTarget, makeMenu())
                                     }
@@ -439,46 +512,17 @@ export default function TodayPage() {
                     {(edition) => (
                         <>
                             <Notice issue={issue} />
-                            <div class="today-rows" ref={(el) => (rows = el)}>
+                            <div
+                                class="today-rows"
+                                classList={{ awaited: awaited() }}
+                                ref={(el) => (rows = el)}
+                            >
                                 <For each={layout()}>
                                     {(row) => (
                                         <div class="today-row">
                                             <For each={row}>
                                                 {({ item, span }) =>
-                                                    item.format === "invite" ? (
-                                                        <Invite
-                                                            span={span}
-                                                            agents={
-                                                                agents() ?? []
-                                                            }
-                                                            onAccept={accept}
-                                                            onDecline={() =>
-                                                                decline(true)
-                                                            }
-                                                        />
-                                                    ) : (
-                                                        <ErrorBoundary
-                                                            fallback={(error) =>
-                                                                lose(
-                                                                    item,
-                                                                    error,
-                                                                )
-                                                            }
-                                                        >
-                                                            <StoryCard
-                                                                story={item}
-                                                                papers={papersOf(
-                                                                    item,
-                                                                )}
-                                                                span={span}
-                                                                onOpen={() =>
-                                                                    open(
-                                                                        item.id,
-                                                                    )
-                                                                }
-                                                            />
-                                                        </ErrorBoundary>
-                                                    )
+                                                    cardFor(item, span)
                                                 }
                                             </For>
                                         </div>
@@ -486,7 +530,9 @@ export default function TodayPage() {
                                 </For>
                             </div>
                             <div ref={(el) => (shelves = el)}>
-                                <Shelves edition={edition()} />
+                                <Shelves
+                                    edition={without(edition(), leads())}
+                                />
                             </div>
                             <End
                                 edition={edition()}

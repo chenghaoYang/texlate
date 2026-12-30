@@ -37,7 +37,8 @@ const DOC_KINDS: ReadonlySet<string> = new Set(["docx", "epub"]);
 export const isDocKind = (kind: TaskKind): boolean => DOC_KINDS.has(kind);
 
 export interface TaskDownload {
-    kind: FileKind;
+    /** 文献表不是任务的产物，点了才现写 */
+    kind: FileKind | "refs.bib";
     label: string;
     url: string;
 }

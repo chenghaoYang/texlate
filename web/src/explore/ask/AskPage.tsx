@@ -17,6 +17,9 @@ import Icon from "../../components/Icon";
 import { isLive } from "../../insight/reading";
 import { keepTime } from "../../library/when";
 import { navigate, route } from "../../router";
+import { holdPlace } from "../../typography/hold";
+import { provideLongText } from "../../typography/settings";
+import TypeButton from "../../typography/TypeButton";
 import { provideCommands, type Command } from "../../ui/commands";
 import { Empty } from "../../ui/controls";
 import { showMenu } from "../../ui/menu";
@@ -107,6 +110,10 @@ export default function AskPage() {
     const [asked, setAsked] = createSignal(-1);
     void loadSaved();
     keepTime();
+    provideLongText({
+        text: () => main.textContent,
+        hold: (change) => holdPlace(main, change),
+    });
 
     const open = () => !!session.id() || !!session.pending();
     const title = () =>
@@ -231,6 +238,13 @@ export default function AskPage() {
         ],
     }));
 
+    const type = (
+        <Show when={open() && !session.missing()}>
+            <div class="ui-tools">
+                <TypeButton />
+            </div>
+        </Show>
+    );
     const tools = (
         <div class="ui-tools">
             <button
@@ -306,7 +320,7 @@ export default function AskPage() {
                     />
                 }
             >
-                <PageHeader title={title()} tools={tools} />
+                <PageHeader title={title()} tools={[type, tools]} />
                 <div class="ask-column" ref={(el) => (column = el)}>
                     <Index
                         each={session.turns()}

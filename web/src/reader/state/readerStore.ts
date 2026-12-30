@@ -10,7 +10,6 @@ import {
     createSignal,
     onCleanup,
     onMount,
-    untrack,
 } from "solid-js";
 import {
     api,
@@ -43,7 +42,7 @@ import {
 } from "../logic/alignment";
 import { capturePos } from "../logic/sync";
 import { resolveReaderView, type ReaderViewState } from "../logic/paneUtils";
-import { buildCiteIndex, type RefMeta } from "../cite/citations";
+import { buildCiteIndex } from "../cite/citations";
 import type { UsageIndex } from "../cite/usages";
 import { buildSeqIndex, seqPairs, type SeqIndex } from "../pdf/pdfSeq";
 import {
@@ -56,6 +55,7 @@ import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
 import type { ReadingHandle } from "../reading/ReadingPane";
 import type { HitCtx } from "../cmd/hitContext";
+import { createCiteMeta } from "./citeMeta";
 import { createReflow } from "./reflow";
 import {
     createSharePack,
@@ -782,10 +782,10 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                   Object.entries(m.artifacts).map(([k, e]) => [k, e.url]),
               )
             : (live()?.done?.artifacts ?? task()?.artifacts ?? {});
-        const items = downloadItems(arts);
+        const items: TaskDownload[] = downloadItems(arts);
         if (citeIndex().size > 0 || keptRefs.count() > 0) {
             items.push({
-                kind: "refs.bib" as FileKind,
+                kind: "refs.bib",
                 label: t.files["refs.bib"],
                 url: api.refsBibUrl(taskId(), { download: true }),
             });
@@ -838,40 +838,16 @@ export function createReaderStore(deps: ReaderStoreDeps) {
 
     const isPdf = () => view() !== "html" && view() !== "dom";
 
-    // ---------- 远端引用元数据批拉 ----------
-    const [refMeta, setRefMeta] = createSignal<Record<string, RefMeta>>({});
-    const citeMeta = (key: string) => refMeta()[key];
-
-    // 归一化引用签名（排序后的 key\0arxivId\0doi）：单段重译替换 chunks 数组时只要引用集未变，
-    // 就不清空 refMeta、也不重打 POST /api/refs/lookup。
-    const refsSig = createMemo(() =>
-        citeIndex()
-            .entries()
-            .filter((e) => e.arxivId || e.doi)
-            .map((e) => `${e.key}\0${e.arxivId ?? ""}\0${e.doi ?? ""}`)
-            .sort()
-            .join("\n"),
-    );
-
-    createEffect(() => {
-        const sig = refsSig();
-        setRefMeta({});
-        if (!sig) return;
-        const refs = untrack(() =>
-            citeIndex()
-                .entries()
-                .filter((e) => e.arxivId || e.doi)
-                .map((e) => ({ key: e.key, arxivId: e.arxivId, doi: e.doi })),
-        );
-        if (!refs.length) return;
-        void api
-            .refsLookup(refs)
-            // eslint-disable-next-line solid/reactivity -- 异步回包判迟到
-            .then((res) => {
-                if (refsSig() !== sig) return;
-                setRefMeta(res.meta ?? {});
-            })
-            .catch(() => undefined);
+    /** 有 arXiv 编号的公开论文；没有的是用户自己的文件，它引用了什么不外传 */
+    const published = () => {
+        const now = task();
+        // 刚换到另一篇时这里还是上一篇的
+        return now?.task_id === taskId() && !!now.arxiv_id;
+    };
+    const cites = createCiteMeta({
+        taskId,
+        published,
+        entries: () => citeIndex().entries(),
     });
 
     // ---------- document.title（进度可见 + 后台完成闪烁） ----------
@@ -994,7 +970,9 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         pageCounts,
         mapper,
         citeIndex,
-        citeMeta,
+        citeMeta: cites.of,
+        citeLookUp: cites.lookUp,
+        published,
         downloads,
         resultStatus,
         mocked,

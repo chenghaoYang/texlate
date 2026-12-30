@@ -29,6 +29,8 @@
     --measure: 38em;
     /* 图不随正文的字号变宽变窄 */
     --figure: calc(47.5em / var(--type-zoom, 1));
+    /* 正文放大时，标题和时间线跟着放大，否则比正文还小；图里的字不变，缩小时也都不变 */
+    --grow: max(1, var(--type-zoom, 1));
     font: var(--body-weight) 1em / var(--type-line, 1.8) var(--font-read);
     /* 窄处 15px，宽处 18px；「Aa」里放大几倍，这里就跟着放大几倍 */
     font-size: max(
@@ -62,6 +64,9 @@
 }
 .block figure {
     max-width: var(--figure);
+}
+.block .ui-headline {
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
 }
 
 /* ---------- 正文 ---------- */
@@ -769,6 +774,8 @@
 /* ---------- 时间线 ---------- */
 
 .bk-timeline {
+    /* 日期与事件名那一行多高，圆点和竖线按它对齐 */
+    --row: calc(24px * var(--grow));
     max-width: var(--measure) !important;
 }
 .block .bk-timeline ol {
@@ -783,6 +790,7 @@
     grid-template-columns: 4.9em 11px minmax(0, 1fr);
     column-gap: 14px;
     padding: var(--rise) 0 16px;
+    font-size: calc(13px * var(--grow));
 }
 .bk-timeline li:first-child {
     --rise: 0px;
@@ -792,13 +800,13 @@
 }
 .bk-timeline time {
     color: var(--ink-2);
-    font: 500 13px/24px var(--font-ui);
+    font: 500 1em / var(--row) var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
 .bk-timeline li > i {
     width: 7px;
     height: 7px;
-    margin: 8.5px 2px;
+    margin: calc((var(--row) - 7px) / 2) 2px;
     border-radius: 50%;
     background: var(--mark-strong);
     box-shadow: 0 0 0 3px var(--ground);
@@ -814,22 +822,20 @@
     background: var(--line-strong);
 }
 .bk-timeline li:first-child::before {
-    top: 12px;
+    top: calc(var(--row) / 2);
 }
 .bk-timeline li:last-child::before {
     bottom: auto;
-    height: calc(var(--rise) + 12px);
-}
-.bk-timeline li {
-    font-size: 13px;
+    height: calc(var(--rise) + var(--row) / 2);
 }
 .block .bk-event {
-    font: 600 15px/24px var(--font-ui);
+    font: 600 calc(15px * var(--grow)) / var(--row) var(--font-ui);
 }
-.block .bk-event-text {
+.bk-timeline .bk-event-text {
     margin-top: 2px;
     color: var(--ink-2);
-    font: 400 15px/1.7 var(--font-read);
+    font-size: calc(15px * var(--grow));
+    line-height: 1.7;
 }
 
 /* ---------- 谱系树：放得下时从左到右，放不下缩进成提纲 ---------- */
@@ -1102,7 +1108,7 @@
     color: var(--danger);
 }
 .block .bk-callout h3 {
-    font: 600 var(--text-lead) var(--font-ui);
+    font: 600 calc(15px * var(--grow)) / 1.47 var(--font-ui);
 }
 .block .bk-callout h3 + * {
     margin-top: 2px;

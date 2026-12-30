@@ -2,7 +2,9 @@
 // 合并原 cmd/hitctx.ts + sel/coveredChunks.ts + sel/selection.ts。
 
 import type { Ctx } from "./commands";
+import { textIn } from "./plainText";
 import { extractRefIds } from "../cite/citations";
+import { mathTexSync } from "../cite/copyLatex";
 import {
     classifyDestName,
     classifyLtxEl,
@@ -126,17 +128,6 @@ export function makeChunkResolver(
 
 type SelLike = Pick<Selection, "rangeCount" | "getRangeAt"> | null;
 
-export function selectionCopyText(rangeOrSel: Range | SelLike): string {
-    if (!rangeOrSel) return "";
-    if ("getRangeAt" in rangeOrSel) {
-        let out = "";
-        for (let i = 0; i < rangeOrSel.rangeCount; i++)
-            out += rangeOrSel.getRangeAt(i).cloneContents().textContent ?? "";
-        return out;
-    }
-    return rangeOrSel.cloneContents().textContent ?? "";
-}
-
 export function anchorAfterFocus(
     sel: Pick<
         Selection,
@@ -193,7 +184,7 @@ export function hasLiveSelection(doc?: Document | null): boolean {
 
 // ================================================================ hitctx
 
-export type PaneView = "dom" | "html" | "pdf" | "unknown";
+export type PaneView = "dom" | "html" | "pdf" | "reading" | "unknown";
 export type PaneSide = "en" | "zh";
 
 export interface HitSel {
@@ -235,7 +226,6 @@ export interface HitChunk {
     el: Element | null;
     counterpartAvail: boolean;
     pending: boolean;
-    hasText: boolean;
     hasEn: boolean;
     hasZh: boolean;
     zhUntranslated: boolean;
@@ -278,7 +268,8 @@ export interface HitDeps {
     seqIndex?: SeqIndex;
     pdfPos?: Pos | null;
     pending?: ReadonlySet<number>;
-    chunkText?(key: string, lang: PaneSide): string | null;
+    /** 这一段有没有这种语言的文字 */
+    hasText?(key: string, lang: PaneSide): boolean;
     zhUntranslated?(key: string): boolean;
     citeIndex?: CiteLookup;
     dests?: ReadonlySet<string>;
@@ -297,15 +288,6 @@ export const MATH_SEL = "math, .katex, mjx-container";
 const CITE_SEL =
     "a.cite-ref, .ltx_cite, a.ltx_ref[href^='#'], a[href^='#bib.'], a[href^='#cite.'], section.linkAnnotation a[href^='#']";
 const NONTEXT_SEL = "table, math, img, svg, figure, video, canvas, iframe";
-
-function texOf(mathEl: Element): string | null {
-    const alt = mathEl.getAttribute("alttext");
-    if (alt) return alt;
-    const ann = mathEl.querySelector(
-        "annotation[encoding='application/x-tex']",
-    );
-    return ann?.textContent?.trim() || null;
-}
 
 function mathmlOf(mathEl: Element): string | null {
     const m =
@@ -401,7 +383,10 @@ export function snapshotHit(
             : sel;
 
     const pane = target?.closest(".pane") ?? null;
-    const paneSide = normSide(pane?.getAttribute("data-side") ?? null);
+    // 左右两栏各是一种语言；重排里一段一种，标在那一段上
+    const paneSide = normSide(
+        target?.closest("[data-side]")?.getAttribute("data-side") ?? null,
+    );
     const view: PaneView =
         deps.view ??
         (pane?.classList.contains("pane-dom")
@@ -410,7 +395,9 @@ export function snapshotHit(
               ? "html"
               : pane?.classList.contains("pane-pdf")
                 ? "pdf"
-                : "unknown");
+                : pane?.classList.contains("pane-reading")
+                  ? "reading"
+                  : "unknown");
 
     const bodies =
         deps.bodies ??
@@ -441,7 +428,7 @@ export function snapshotHit(
             const text = native.toString();
             selText = deps.normalizePdfText?.(text) ?? text;
         } else {
-            selText = selectionCopyText(range);
+            selText = textIn(range);
         }
         const seen = new Set<string>();
         for (const b of selectedBodies) {
@@ -456,11 +443,13 @@ export function snapshotHit(
             }
         }
     }
+    // 重排里独占一行的公式、图和表头不在译块里，选区停在那上面也算
     const inChunk =
         chunks.length > 0 &&
         !!range &&
-        endpointInChunk(range.startContainer) &&
-        endpointInChunk(range.endContainer);
+        (view === "reading" ||
+            (endpointInChunk(range.startContainer) &&
+                endpointInChunk(range.endContainer)));
 
     const ca = citeAnchorOf(target);
     let targetEl: Element | null = null;
@@ -529,7 +518,7 @@ export function snapshotHit(
 
     const mathEl = target?.closest(MATH_SEL) ?? null;
     const math: HitMath = {
-        tex: mathEl ? texOf(mathEl) : null,
+        tex: mathTexSync(mathEl)?.tex ?? null,
         mathml: mathEl ? mathmlOf(mathEl) : null,
         el: mathEl,
     };
@@ -546,7 +535,10 @@ export function snapshotHit(
     const chunkEl =
         view === "pdf"
             ? (target?.closest(MARKED_SPEC.selector) ?? null)
-            : (target?.closest("[data-chunk]") ?? null);
+            : (target?.closest("[data-chunk]") ??
+              // 独占一行的公式属于它所在的那一段
+              target?.closest(".read-p")?.querySelector("[data-chunk]") ??
+              null);
     const pdfPosOfTarget = (): Pos | null => {
         if (deps.pdfPos) return deps.pdfPos;
         const pg = target?.closest<HTMLElement>("[data-page-number]");
@@ -591,17 +583,10 @@ export function snapshotHit(
             ? m(chunkKey)
             : (m.get(chunkKey) ?? null);
     })();
-    const hasText = !!chunkEl?.textContent?.trim();
-    const ownText = hasText ? (chunkEl?.textContent ?? "") : null;
-    const otherSide: PaneSide = paneSide === "zh" ? "en" : "zh";
-    const enText =
-        paneSide === "en"
-            ? ownText
-            : (chunkKey != null && deps.chunkText?.(chunkKey, "en")) || null;
-    const zhText =
-        paneSide === "zh"
-            ? ownText
-            : (chunkKey != null && deps.chunkText?.(chunkKey, "zh")) || null;
+    const has = (lang: PaneSide): boolean =>
+        paneSide === lang
+            ? !!chunkEl?.textContent?.trim()
+            : chunkKey != null && !!deps.hasText?.(chunkKey, lang);
     const chunk: HitChunk = {
         key: chunkKey,
         intSeq,
@@ -611,14 +596,10 @@ export function snapshotHit(
                 : classifyLtxEl(chunkEl)
             : null,
         el: chunkEl,
-        counterpartAvail:
-            chunkKey != null &&
-            deps.chunkText != null &&
-            deps.chunkText(chunkKey, otherSide) != null,
+        counterpartAvail: has(paneSide === "zh" ? "en" : "zh"),
         pending: intSeq != null && (deps.pending?.has(intSeq) ?? false),
-        hasText,
-        hasEn: enText != null && enText.trim() !== "",
-        hasZh: zhText != null && zhText.trim() !== "",
+        hasEn: has("en"),
+        hasZh: has("zh"),
         zhUntranslated:
             (paneSide === "zh" && !!chunkEl?.querySelector(".chunk-badge")) ||
             (chunkKey != null && (deps.zhUntranslated?.(chunkKey) ?? false)),
