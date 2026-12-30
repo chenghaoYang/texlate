@@ -152,6 +152,7 @@ const sprout = (key: string, name: string, list: Direction[]): Direction => ({
     queries: [],
     questions: [],
     weight: 0.7,
+    tuned: false,
     trend: null,
     pinned: false,
     muted: false,

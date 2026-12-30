@@ -86,6 +86,18 @@ def test_user_settings_override_the_automatic_result() -> None:
     assert not _act(corpus, "pin", "没有这个方向")
 
 
+def test_weight_set_by_hand_can_be_told_apart_and_handed_back() -> None:
+    corpus = _library()
+    before = _by_id(corpus)["g1"]
+    assert not before.tuned
+    assert _act(corpus, "weight", "g1", weight=before.weight)
+    assert _by_id(corpus)["g1"].tuned
+    assert _act(corpus, "weight", "g1", weight=0.2)
+    assert _act(corpus, "weight", "g1", weight=None)
+    after = _by_id(corpus)["g1"]
+    assert (after.weight, after.tuned) == (before.weight, False)
+
+
 def test_removed_direction_returns_with_its_settings_when_added_again() -> None:
     corpus = _library()
     before = _by_id(corpus)["auto-vision-language"]

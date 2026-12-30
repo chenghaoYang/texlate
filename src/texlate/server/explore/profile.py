@@ -117,6 +117,7 @@ def _theme(
         weight=round(
             max(_LEAST, min(1.0, weight)) if saved.weight is None else saved.weight, 3
         ),
+        tuned=saved.weight is not None,
         trend=trend_of(saved.months),
         pinned=saved.pinned,
         muted=saved.muted,
