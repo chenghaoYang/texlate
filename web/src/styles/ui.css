@@ -221,8 +221,10 @@ main.page.headed.wide {
     padding: 0 20px;
     font: 600 var(--text-body) var(--font-ui);
 }
-.ui-pill:disabled {
+/* 正在做这件事的按钮只标 aria-disabled：真的停用会把焦点弄丢 */
+.ui-pill:is(:disabled, [aria-disabled="true"]) {
     opacity: 0.45;
+    scale: none;
 }
 
 /* 表单与对话框里的主、次按钮。与 .ui-pill.lg 同一外形，次按钮用正文色 */
@@ -256,7 +258,7 @@ main.page.headed.wide {
 .btn-ghost:hover:not(:disabled) {
     background: var(--fill-1);
 }
-:is(.btn-primary, .btn-ghost):disabled {
+:is(.btn-primary, .btn-ghost):is(:disabled, [aria-disabled="true"]) {
     opacity: 0.45;
 }
 

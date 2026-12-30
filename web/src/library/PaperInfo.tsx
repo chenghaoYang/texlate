@@ -189,10 +189,12 @@ function Info(props: {
                 [s.engine, ENGINE[task().published_engine ?? ""]],
             ] as [string, string | undefined][]
         ).filter((row): row is [string, string] => !!row[1]);
+    /** 刚点的那个按钮，菜单贴着它弹出。WebKit 点按钮不给焦点，不能去问焦点在哪 */
+    let pressed: Element = document.body;
     /** 简介里也能直接做的几件事，名字与右键菜单一致 */
     const files = () =>
         props.actions
-            .parts([props.entry], () => document.activeElement ?? document.body)
+            .parts([props.entry], () => pressed)
             .flat()
             .filter((command) =>
                 /^library\.(pdf|files|link|another)$/.test(command.id),
@@ -354,7 +356,10 @@ function Info(props: {
                             <button
                                 type="button"
                                 class="ui-link"
-                                onClick={() => command.run()}
+                                onClick={(e) => {
+                                    pressed = e.currentTarget;
+                                    command.run();
+                                }}
                             >
                                 {command.label}
                             </button>

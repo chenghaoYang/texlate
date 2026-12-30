@@ -3,8 +3,11 @@
 
 import { createSignal } from "solid-js";
 
-/** wait 用于还没有结果的事，通常常驻到同 key 的下一条把它换掉 */
-export type ToastKind = "ok" | "err" | "wait";
+/**
+ * ok 是做成了，err 是没做成；note 只告诉人一件事，两样都不算。
+ * wait 用于还没有结果的事，通常常驻到同 key 的下一条把它换掉。
+ */
+export type ToastKind = "ok" | "err" | "note" | "wait";
 
 export interface ToastAction {
     label: string;
@@ -22,7 +25,6 @@ export interface Toast {
     key?: string;
     /** 毫秒；Infinity 或非正数表示一直留着，由调用方收起 */
     ttl: number;
-    createdAt: number;
     action?: ToastAction;
 }
 
@@ -34,7 +36,7 @@ export interface ToastInput {
     action?: ToastAction;
 }
 
-/** ok 与 err 的可选项 */
+/** ok、err 与 note 的可选项 */
 export type ToastOpts = Pick<ToastInput, "key" | "ttl" | "action">;
 
 /** 最多同时三条，再来就去掉最旧的 */
@@ -86,52 +88,32 @@ export const toast = {
     toasts,
 
     /**
-     * 加一条，返回它的 id。同 key 的已经在时换掉文字并重新计时；
-     * 没有给出的 ttl 与 action 沿用原来的。
+     * 加一条，返回它的 id。同 key 的已经在时由新的顶替，位置不变；按钮和停留时间
+     * 也都按新的来，没做成的消息底下不会留着上一步的「撤销」。
      */
     push(input: ToastInput): number {
-        if (input.key !== undefined) {
-            const cur = toasts().find((x) => x.key === input.key);
-            if (cur) {
-                const ttl = input.ttl ?? cur.ttl;
-                setToasts((l) =>
-                    l.map((x) =>
-                        x.id === cur.id
-                            ? {
-                                  ...x,
-                                  text: input.text,
-                                  kind: input.kind,
-                                  ttl,
-                                  action:
-                                      input.action !== undefined
-                                          ? input.action
-                                          : x.action,
-                              }
-                            : x,
-                    ),
-                );
-                wind(cur.id, ttl);
-                return cur.id;
-            }
-        }
-        const ttl =
-            input.ttl ?? (input.kind === "err" ? ERR_TTL_MS : DEFAULT_TTL_MS);
-        const id = nextId++;
-        setToasts((l) => [
-            ...l,
-            {
-                id,
-                kind: input.kind,
-                text: input.text,
-                key: input.key,
-                ttl,
-                createdAt: Date.now(),
-                action: input.action,
-            },
-        ]);
-        wind(id, ttl);
+        const { kind, text, key, action } = input;
+        const ttl = input.ttl ?? (kind === "err" ? ERR_TTL_MS : DEFAULT_TTL_MS);
+        const old =
+            key === undefined
+                ? undefined
+                : toasts().find((item) => item.key === key);
+        const item: Toast = {
+            id: old?.id ?? nextId++,
+            kind,
+            text,
+            key,
+            ttl,
+            action,
+        };
+        setToasts((list) =>
+            old
+                ? list.map((other) => (other === old ? item : other))
+                : [...list, item],
+        );
+        wind(item.id, ttl);
         while (toasts().length > MAX_TOASTS) toast.dismiss(toasts()[0].id);
-        return id;
+        return item.id;
     },
 
     ok(text: string, opts: ToastOpts = {}): number {
@@ -139,6 +121,9 @@ export const toast = {
     },
     err(text: string, opts: ToastOpts = {}): number {
         return toast.push({ ...opts, kind: "err", text });
+    },
+    note(text: string, opts: ToastOpts = {}): number {
+        return toast.push({ ...opts, kind: "note", text });
     },
 
     dismiss(id: number): void {

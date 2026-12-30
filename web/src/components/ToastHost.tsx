@@ -1,5 +1,5 @@
 // ToastHost —— 提示条的画法：内容区底部居中，新的在最前，旧的叠在后面露出一线；
-// 指针移上去就全部展开并停止倒数。放在浏览器的顶层，对话框打开时也看得见。
+// 指针移上去就全部展开并停止倒数。对话框开着时画进对话框里，上面的按钮照样点得到。
 
 import {
     createEffect,
@@ -14,6 +14,9 @@ import {
 } from "solid-js";
 import { docked, width } from "../shell/sideState";
 import { toast, type Toast } from "../stores/toastStore";
+import { tidySpaces } from "../text/typeset";
+import { topLayer } from "../ui/modal";
+import Raised from "../ui/Raised";
 import { ui } from "../ui/strings";
 import Icon from "./Icon";
 import Link from "./Link";
@@ -23,6 +26,7 @@ const GAP = 10;
 const PEEK = 9;
 /** 与 toast.css 里的离场时长一致 */
 const LEAVE_MS = 180;
+const ICONS = { ok: "done", err: "warning", note: "info" } as const;
 
 interface Size {
     width: number;
@@ -92,8 +96,14 @@ export default function ToastHost() {
     };
 
     createEffect(() => toast.hold(open() || hidden()));
+    // 换到另一层时浏览器会把它收起来，重新弹一次。指针还在上面的话，一动就又展开
+    createEffect(
+        on(topLayer, () => {
+            host.showPopover?.();
+            setOpen(false);
+        }),
+    );
     onMount(() => {
-        host.showPopover?.();
         const seen = () => setHidden(document.hidden);
         document.addEventListener("visibilitychange", seen);
         onCleanup(() => {
@@ -104,11 +114,6 @@ export default function ToastHost() {
     createEffect(
         on(live, (ids) => {
             if (!ids.length) setOpen(false);
-            // 对话框会盖住比它先放上来的提示条，重新放一次就到了最上面
-            else if (document.querySelector("dialog[open]")) {
-                host.hidePopover?.();
-                host.showPopover?.();
-            }
         }),
     );
 
@@ -120,6 +125,10 @@ export default function ToastHost() {
             (last) =>
                 toast.toasts().find((entry) => entry.id === props.id) ?? last!,
         );
+        const icon = () => {
+            const { kind } = item();
+            return kind === "wait" ? undefined : ICONS[kind];
+        };
         const gone = () => !live().includes(props.id);
         const newer = createMemo<number[]>(
             (last) => (gone() ? last : above(props.id)),
@@ -153,6 +162,11 @@ export default function ToastHost() {
                     next.delete(props.id);
                     return next;
                 });
+                // 焦点跟着这一条一起撤下时，WebKit 不发失焦事件，剩下的会一直不倒数
+                const held =
+                    host.matches(":hover") ||
+                    host.contains(document.activeElement);
+                if (!held) setOpen(false);
             }, LEAVE_MS);
             onCleanup(() => window.clearTimeout(timer));
         });
@@ -172,17 +186,12 @@ export default function ToastHost() {
                 }}
             >
                 <div class="toast-body" ref={(el) => (body = el)}>
-                    <Show
-                        when={item().kind !== "wait"}
-                        fallback={<span class="spinner" />}
-                    >
-                        <Icon
-                            name={item().kind === "err" ? "warning" : "done"}
-                            size={17}
-                            weight="fill"
-                        />
+                    <Show when={icon()} fallback={<span class="spinner" />}>
+                        {(name) => (
+                            <Icon name={name()} size={17} weight="fill" />
+                        )}
                     </Show>
-                    <span class="toast-msg">{item().text}</span>
+                    <span class="toast-msg">{tidySpaces(item().text)}</span>
                     <Action item={item()} />
                     <Show when={item().kind === "err"}>
                         <button
@@ -200,25 +209,27 @@ export default function ToastHost() {
     }
 
     return (
-        <section
-            ref={(el) => (host = el)}
-            popover="manual"
-            class="toast-host"
-            aria-live="polite"
-            data-open={open() ? "" : undefined}
-            style={{
-                "--content-left": docked() ? `${width()}px` : "0px",
-                "--stack": `${span(live())}px`,
-            }}
-            onPointerEnter={() => setOpen(true)}
-            onPointerLeave={() => setOpen(false)}
-            onFocusIn={() => setOpen(true)}
-            onFocusOut={(e) => {
-                if (!host.contains(e.relatedTarget as Node | null))
-                    setOpen(false);
-            }}
-        >
-            <For each={rows()}>{(id) => <Row id={id} />}</For>
-        </section>
+        <Raised>
+            <section
+                ref={(el) => (host = el)}
+                popover="manual"
+                class="toast-host"
+                aria-live="polite"
+                data-open={open() ? "" : undefined}
+                style={{
+                    "--content-left": docked() ? `${width()}px` : "0px",
+                    "--stack": `${span(live())}px`,
+                }}
+                onPointerEnter={() => setOpen(true)}
+                onPointerLeave={() => setOpen(false)}
+                onFocusIn={() => setOpen(true)}
+                onFocusOut={(e) => {
+                    if (!host.contains(e.relatedTarget as Node | null))
+                        setOpen(false);
+                }}
+            >
+                <For each={rows()}>{(id) => <Row id={id} />}</For>
+            </section>
+        </Raised>
     );
 }

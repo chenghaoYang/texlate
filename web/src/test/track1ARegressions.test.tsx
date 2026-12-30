@@ -144,7 +144,7 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
         expect(onGotoPage).toHaveBeenNthCalledWith(2, 3);
     });
 
-    it("顶栏与 ⋯ 溢出菜单使用 SVG 图标，appearance label 包裹 .tb-menu-label 防竖排", () => {
+    it("顶栏与 ⋯ 溢出菜单使用 SVG 图标，appearance label 包裹 .tb-menu-label 防竖排", async () => {
         dispose = render(
             () => (
                 <Toolbar
@@ -224,7 +224,9 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
                 .click();
             expect(paperTheme.get()).toBe("mocha");
             panel.querySelector<HTMLButtonElement>("button")!.click();
-            expect(document.querySelector(".paper-dialog")).toBeNull();
+            await vi.waitFor(() =>
+                expect(document.querySelector(".paper-dialog")).toBeNull(),
+            );
             moreBtn.click();
             expect(document.querySelector(".paper-current")?.textContent).toBe(
                 "Catppuccin Mocha",
