@@ -15,11 +15,12 @@ export function pageOf({ paper }: Entry): string {
     return at && paper.pages ? s.pageOf(at, paper.pages) : "";
 }
 
-/** 读到哪里，一句话：有章节名就写章节名。读了多少由旁边的细线表达 */
-export function placeOf(entry: Entry): string {
-    const place = entry.paper?.place;
-    if (place?.section) return place.section;
-    return place ? s.page(place.page) : s.progress(readPercent(entry));
+/**
+ * 读到哪里，一句话：有章节名就写章节名。读了多少由旁边的细线表达。打开后没有翻动过的，
+ * 停在第 1 页。
+ */
+export function placeOf({ paper }: Entry): string {
+    return paper?.place?.section || s.page(paper?.place?.page ?? 1);
 }
 
 /** 需要留意的状态：还没收入、正在翻译、没有译成、只译了一部分，或只能下载。没有就为空 */

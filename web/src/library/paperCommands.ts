@@ -62,7 +62,7 @@ export function paperCommands(items: readonly Item[], at: () => At) {
     const canRead = entries.every(readable);
     const explore = !settingsStore.serverMode();
     const kept = items.every(isKept);
-    const mark = !entries.every((entry) => entry.paper?.finished);
+    const mark = !entries.every(({ paper }) => paper?.reading === "finished");
     /** 上传的文件没有编号，不算在内 */
     const papers = items.map(arxivOf).filter(Boolean);
     return {

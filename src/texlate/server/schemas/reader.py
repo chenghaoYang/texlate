@@ -126,7 +126,10 @@ class ReadingSpot(BaseModel):
 
 
 class ReadingState(BaseModel):
-    """阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。"""
+    """阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。
+
+    ``seconds`` 是在这篇上一共停留的秒数；提交时给的是又停留了多久，由服务累加。
+    """
 
     model_config = ConfigDict(extra="ignore")
 
@@ -137,6 +140,7 @@ class ReadingState(BaseModel):
     zoom: str | None = omit_none()
     sync: bool | None = omit_none()
     swapped: bool | None = omit_none()
+    seconds: float | None = omit_none(ge=0)
     document_version: str | None = omit_none()
 
 

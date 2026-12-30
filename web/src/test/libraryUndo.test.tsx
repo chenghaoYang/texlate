@@ -79,11 +79,11 @@ describe("还没写完就撤销", () => {
         const release = hold(edit);
         click("a");
         press("e");
-        expect(shelf.papers.a.finished).toBe(true);
+        expect(shelf.papers.a.reading).toBe("finished");
         undo();
-        expect(shelf.papers.a.finished).toBe(false);
+        expect(shelf.papers.a.reading).toBe("unopened");
         await release();
-        expect(data.papers.a.finished).toBe(false);
+        expect(data.papers.a.reading).toBe("unopened");
         expect(data.papers.c.group_id).toBe("g1");
         expect(canUndo()).toBe(true);
     });
@@ -246,7 +246,7 @@ describe("最近删除与撤销", () => {
         expect(lastToast()).toContain("已经永久删除");
         undo();
         await settle();
-        expect(data.papers.b.finished).toBe(false);
+        expect(data.papers.b.reading).toBe("unopened");
         expect(canUndo()).toBe(false);
     });
 

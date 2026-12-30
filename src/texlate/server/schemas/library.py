@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from texlate.server.schemas.art import Hue  # noqa: TC001 -- pydantic 运行时需要
 
+#: 读到什么程度：从没打开过、打开过但还不算在读、在读、读完了
+ReadState = Literal["unopened", "glanced", "reading", "finished"]
+
 
 class LibraryAction(BaseModel):
     """一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。
@@ -76,16 +79,17 @@ class LibrarySuggestion(BaseModel):
 class LibraryStanding(BaseModel):
     """一篇论文归在哪里、读到哪里。用户能改的只有这几项。
 
-    ``decided`` 表示用户已决定过归属，包括明确留在未分组；``marked`` 表示已读或未读是
-    用户亲手标的，没有标过的按读到的位置判断。
+    ``decided`` 表示用户已决定过归属，包括明确留在未分组。``reading`` 是整篇论文读到什么
+    程度，几个译本合在一起算；``place`` 是这个译本上次读到的地方。``marked`` 表示已读或
+    未读是用户亲手标的，没有标过的按阅读记录判断。
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     group_id: str | None = None
     decided: bool = False
+    reading: ReadState = "unopened"
     place: LibraryPlace | None = None
-    finished: bool = False
     marked: bool = False
 
 

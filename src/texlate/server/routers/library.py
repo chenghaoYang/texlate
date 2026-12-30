@@ -15,7 +15,12 @@ from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_advice import advice, advise, indexed
 from texlate.server.library_index import paper_key
-from texlate.server.library_place import last_read, reading_state
+from texlate.server.library_place import (
+    LastRead,
+    last_read,
+    reading_state,
+    since,
+)
 from texlate.server.paper_insight import Edition, load_points
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
@@ -203,6 +208,11 @@ class _Shelf:
         self._choices, self._marks = library.choices(tenant), library.read_marks(tenant)
         self._folder = deps.task_dir
         self._rows, self._entries = {row["id"]: row for row in rows}, entries
+        #: 每篇论文的各个译本；还没整理的说不出读到哪里
+        self._editions: dict[str, list[str]] = {}
+        for row in rows:
+            if row["id"] in entries:
+                self._editions.setdefault(paper_key(row), []).append(row["id"])
         #: 已经译好、还没整理的篇数
         self.pending = sum(bool(row["published_rev"]) for row in rows) - len(entries)
         #: 早先没有记下原文指纹的模型索引，和它们该记的指纹
@@ -215,13 +225,17 @@ class _Shelf:
             for gid, name in self._names.items()
         ]
 
+    def _read(self, tid: str) -> LastRead:
+        return last_read(self._folder(tid), self._entries[tid].outline)
+
     def stand[P: LibraryStanding](self, paper: P, tid: str, key: str) -> P:
-        """填上归在哪里、读到哪里；还没整理的论文说不出读到哪里。"""
-        mark, entry = self._marks.get(key), self._entries.get(tid)
+        """填上归在哪里、读到哪里；还没整理的译本说不出读到哪里。"""
+        mark = self._marks.get(key)
+        records = {each: self._read(each) for each in self._editions.get(key, ())}
         paper.group_id, paper.decided = self._choices.get(key), key in self._choices
         paper.marked = mark is not None
-        read = last_read(self._folder(tid), entry.outline) if entry else (None, 0.0)
-        paper.place, paper.finished = reading_state(mark, *read)
+        paper.reading, _ = reading_state(mark, records.values())
+        paper.place = since(mark, records.get(tid, LastRead())).place
         return paper
 
     def _edition(self, tid: str) -> Edition:
