@@ -25,7 +25,7 @@ export function createPanes(
         // 去指定的一处，压住同步，免得被另一栏拉回去
         if (asked) return { to: asked, hold: true };
         if (!first) return {};
-        const linked = nav.deepSeqTarget(side);
+        const linked = nav.linkedPos(side);
         if (linked) return { to: linked };
         const places = store.info()?.reading?.positions;
         // 两栏都记着位置时，恢复这一栏产生的滚动不能去推另一栏

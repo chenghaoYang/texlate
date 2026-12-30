@@ -246,7 +246,7 @@ interface IgnoreRec {
 }
 
 /** 键盘滚动意图按键集合（触发时解除跳后静音锁） */
-const NAV_SCROLL_KEYS = new Set([
+export const NAV_SCROLL_KEYS = new Set([
     "ArrowUp",
     "ArrowDown",
     "ArrowLeft",

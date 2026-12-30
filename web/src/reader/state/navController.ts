@@ -22,12 +22,14 @@ import {
     route,
 } from "../../router";
 import { taskStore } from "../../stores/tasks";
+import { typing } from "../../ui/keys";
 import { other, type DocId, type Pos } from "../logic/alignment";
 import { dragBar } from "../logic/dragBar";
 import { clamp, zoomStep } from "../logic/paneUtils";
 import {
     capturePos,
     jumpTo,
+    NAV_SCROLL_KEYS,
     NavStack,
     scrollTopFor,
     SyncEngine,
@@ -49,6 +51,8 @@ const BOTH = ["original", "translated"] as const;
 const JUMPBACK_PX = 500;
 const STILL_PX = 8;
 const SAVE_DEBOUNCE_MS = 1000;
+const HANDS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+const HAND_OPTIONS = { capture: true, passive: true } as const;
 export const SPLIT_PCT_MIN = 0.25;
 export const SPLIT_PCT_MAX = 0.75;
 
@@ -79,6 +83,10 @@ export function createNavController(store: ReaderStore) {
     let aside: Place | null = null;
     /** 上次在重排里读到哪里 */
     let lately: ReadingSpot | null = null;
+    /** 链接指着的译块还不知道在哪里：句子对照没算好。先记着，算好了再去 */
+    const [owed, setOwed] = createSignal<{ seq: number; epoch: number }>();
+    /** 等的时候人自己动过，不再拉他去的那一块 */
+    let declined: number | null = null;
 
     interface PendingMirrorItem {
         dest: unknown;
@@ -644,6 +652,47 @@ export function createNavController(store: ReaderStore) {
         return i >= 0 ? { page: i + 1, fraction: 0 } : null;
     };
 
+    /** 找位置要用的东西还在路上 */
+    const seqComing = () => store.alignPending() || store.dual() === undefined;
+    const oweSeq = (seq: number) => {
+        if (seqComing())
+            setOwed((now) =>
+                now?.seq === seq ? now : { seq, epoch: navEpoch },
+            );
+    };
+    const declineSeq = () => {
+        const waiting = untrack(owed);
+        if (!waiting) return;
+        declined = waiting.seq;
+        setOwed();
+    };
+    /** 链接指着的译块在这一栏的哪里；眼下找不到就记着，找得到了再去 */
+    const linkedPos = (side: DocId): Pos | null => {
+        const seq = deepSeq();
+        if (seq == null || seq === declined) return null;
+        const pos = deepSeqTarget(side, seq);
+        if (!pos) oweSeq(seq);
+        return pos;
+    };
+    /** 看得见的各栏都去这一块，有一栏去得了就算到了 */
+    const jumpPanes = (seq: number, flash = false): boolean => {
+        let jumped = false;
+        for (const side of BOTH) {
+            if (!store.paneVisible(side)) continue;
+            const pane = store.handles()[side];
+            const pos = pane && deepSeqTarget(side, seq);
+            if (!pos) continue;
+            try {
+                pane.jump(pos);
+                if (flash && "flashAtPos" in pane) pane.flashAtPos?.(pos);
+                jumped = true;
+            } catch {
+                /* 窗格拆解期跳过 */
+            }
+        }
+        return jumped;
+    };
+
     // ---------- 同步引擎 + 缩放 + 页码 + 分栏拖拽 ----------
     createEffect(() => {
         engine?.dispose();
@@ -722,6 +771,7 @@ export function createNavController(store: ReaderStore) {
         );
 
     const gotoPageInternal = (n: number, keepNav: boolean) => {
+        declineSeq();
         if (!keepNav) clearNav();
         engine?.releaseJumpHold();
         store.handles()[store.active()]?.gotoPage?.(n);
@@ -739,21 +789,7 @@ export function createNavController(store: ReaderStore) {
             persistPosition();
             return;
         }
-        let jumpedAny = false;
-        for (const side of ["original", "translated"] as const) {
-            if (!store.paneVisible(side)) continue;
-            const h = store.handles()[side];
-            if (!h) continue;
-            const pos = deepSeqTarget(side, seq);
-            if (!pos) continue;
-            try {
-                h.jump(pos);
-                if ("flashAtPos" in h) h.flashAtPos?.(pos);
-                jumpedAny = true;
-            } catch {
-                /* 窗格拆解期跳过 */
-            }
-        }
+        const jumpedAny = jumpPanes(seq, true);
         if (!jumpedAny && page != null && page >= 1) {
             gotoPageInternal(page, true);
         }
@@ -1006,6 +1042,8 @@ export function createNavController(store: ReaderStore) {
             (nextSeq) => {
                 const prevSeq = prevDeepSeq;
                 prevDeepSeq = nextSeq;
+                declined = null;
+                setOwed();
                 if (nextSeq == null || nextSeq === prevSeq) return;
                 if (originalPage() != null) return; // 有效原文页优先
                 clearAllMirrorTimers();
@@ -1015,24 +1053,45 @@ export function createNavController(store: ReaderStore) {
                     store.reading()?.goTo(spotOfSeq(nextSeq));
                     return;
                 }
-                for (const side of ["original", "translated"] as const) {
-                    if (!store.paneVisible(side)) continue;
-                    const ph = store.handles()[side];
-                    if (!ph) continue;
-                    const pos = deepSeqTarget(side, nextSeq);
-                    if (!pos) continue;
-                    try {
-                        ph.jump(pos);
-                    } catch {
-                        /* 窗格拆解期忽略 */
-                    }
-                }
+                if (!jumpPanes(nextSeq)) oweSeq(nextSeq);
             },
             { defer: true },
         ),
     );
 
+    // 句子对照算好了，把记着的那一块补上。期间翻过页、跳去过别处的就算了
+    createEffect(() => {
+        const waiting = owed();
+        if (!waiting) return;
+        const { seq, epoch } = waiting;
+        const found = BOTH.some((side) => deepSeqTarget(side, seq));
+        if (!found && seqComing()) return;
+        untrack(() => {
+            setOwed();
+            if (!found || epoch !== navEpoch || originalPage() != null) return;
+            onNavBegin();
+            if (jumpPanes(seq)) persistPosition();
+        });
+    });
+
     // ---------- 浏览器事件与清理 ----------
+    onMount(() => {
+        // 程序带来的滚动也会发 scroll，只有这几样说明是人在动
+        const onHand = (e: Event) => {
+            if (!untrack(owed) || !(e.target instanceof Element)) return;
+            const scrolls =
+                e instanceof KeyboardEvent
+                    ? NAV_SCROLL_KEYS.has(e.key) && !typing(e.target)
+                    : !!e.target.closest(".panes");
+            if (scrolls) declineSeq();
+        };
+        for (const type of HANDS)
+            window.addEventListener(type, onHand, HAND_OPTIONS);
+        onCleanup(() => {
+            for (const type of HANDS)
+                window.removeEventListener(type, onHand, HAND_OPTIONS);
+        });
+    });
     onMount(() => {
         const onHide = () => saveNow({ keepalive: true });
         const onVis = () => {
@@ -1078,6 +1137,7 @@ export function createNavController(store: ReaderStore) {
         navBack,
         navFwd,
         deepSeqTarget,
+        linkedPos,
         consumeOriginalPage,
         fromTask,
         returnToSrc,
