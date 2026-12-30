@@ -9,6 +9,7 @@ import {
     type TodayState,
 } from "../api/client";
 import { varied } from "../explore/today/issue";
+import { route } from "../router";
 import { PAGE_KEYS } from "../shell/pageKeys";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
@@ -149,8 +150,10 @@ describe("还没有这一期时", () => {
 });
 
 describe("故事页", () => {
-    it("数字封面展开后可以用键盘读台阶和对照，也能切到数据表", async () => {
+    /** 打开一则「一个数字」，封面上两级台阶都印在第 4 页；返回那张图 */
+    const openStairs = async () => {
         const issue = edition(1);
+        issue.papers["甲"] = card("甲", { task_id: "t_1" });
         issue.stories[0] = story("一", {
             format: "number",
             title: "提升到 3×",
@@ -171,17 +174,67 @@ describe("故事页", () => {
             beside: { label: "基线", values: [1, 2], shown: "2×" },
         });
         await open(state({ edition: issue }), "#/discover?story=一");
-        const plot = $(".bk-stairs .bk-plot")!;
-        plot.focus();
-        plot.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+        return $(".bk-stairs .bk-plot")!;
+    };
+    const press = (el: Element, key: string) =>
+        el.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key,
+                bubbles: true,
+                cancelable: true,
+            }),
         );
+    /** 点第 i 级；jsdom 没有 PointerEvent，手指另行标明 */
+    const tap = (i: number, pointerType?: string) => {
+        const e = new MouseEvent("click", { bubbles: true, cancelable: true });
+        if (pointerType) Object.assign(e, { pointerType });
+        document.querySelectorAll(".stair-marks > li")[i].dispatchEvent(e);
+    };
+    const atSource = () =>
+        expect(route()).toMatchObject({
+            page: "reader",
+            taskId: "t_1",
+            originalPage: 4,
+        });
+
+    it("数字封面展开后可以用键盘读台阶和对照，也能切到数据表", async () => {
+        const plot = await openStairs();
+        plot.focus();
+        press(plot, "End");
         expect(texts(".bk-stairs .bk-reading b")).toEqual(["3×"]);
         expect(texts(".bk-stairs .bk-reading i")).toEqual(["基线：2×"]);
         plot.blur();
         expect(texts(".bk-stairs .bk-reading b")).toEqual([]);
         $(".bk-stairs .bk-swap")!.click();
         expect(texts(".bk-stairs tbody td")).toEqual(["2×", "1×", "3×", "2×"]);
+    });
+
+    it("点一级台阶，打开原文里印着它的那一页", async () => {
+        await openStairs();
+        tap(0);
+        await vi.waitFor(atSource);
+    });
+
+    it("用键盘走到一级，按回车打开那一页；没走到哪一级时不动", async () => {
+        const plot = await openStairs();
+        plot.focus();
+        press(plot, "Enter");
+        await flush();
+        expect(route().page).toBe("discover");
+        press(plot, "Home");
+        press(plot, "Enter");
+        await vi.waitFor(atSource);
+    });
+
+    it("手指点第一下只看读数，再点同一级才离开故事", async () => {
+        await openStairs();
+        tap(0, "touch");
+        tap(1, "touch");
+        await flush();
+        expect(route().page).toBe("discover");
+        expect(texts(".bk-stairs .bk-reading b")).toEqual(["3×"]);
+        tap(1, "touch");
+        await vi.waitFor(atSource);
     });
 
     it("点卡片打开，网址跟着变，返回后焦点回到那张卡", async () => {

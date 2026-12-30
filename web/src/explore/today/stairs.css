@@ -64,6 +64,7 @@
 .stair-marks > li {
     container-type: inline-size;
     position: relative;
+    cursor: pointer;
     /* 展开时从左到右依次出来，见 unfold.ts；平时是 1 */
     opacity: calc(
         (var(--open, 1) - 0.45 - 0.25 * var(--i) / var(--count)) / 0.3
@@ -110,6 +111,13 @@
     text-align: center;
     text-wrap: balance;
 }
+/* 名字太长时留三行，底下一行还要写图例；全名在读数和数据表里 */
+.stair-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
 .stair-marks .lead > div {
     color: var(--print);
 }
@@ -154,6 +162,18 @@
 .bk-stairs .bk-cite:hover {
     background: color-mix(in srgb, var(--print) 16%, transparent);
     color: var(--print);
+}
+
+/* ---------- 窄窗口 ---------- */
+
+/* 封面横过来以后矮得多：给名字和图例留出地方，名字至多两行 */
+@container story-page (max-width: 999px) {
+    .story-plate:has(> .bk-stairs) {
+        height: max(300px, min(56cqw, 46cqh));
+    }
+    .stair-name {
+        -webkit-line-clamp: 2;
+    }
 }
 
 /* ---------- 数据表 ---------- */
