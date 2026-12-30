@@ -131,14 +131,12 @@ class Answering:
         """请助手挑；想了多久、挑中了哪一篇，随时写进 ``step``。"""
         steps, shelf = self._steps, self._shelf
         likely = [*inquiry.shown().values()][:_FIRST]
-        first = shelf.names(likely)
+        first = steps.say("leading", names=shelf.names(likely)) if likely else ""
         chosen = "settling" if inquiry.scope else "picking"
-        if first:
-            step.detail = steps.say("leading", names=first)
+        step.detail = first
 
         def thinking(tokens: int) -> None:
-            if first:
-                step.detail = steps.thinking("leading", tokens, names=first)
+            step.detail = steps.thinking(first, tokens)
 
         def picking(keys: list[str]) -> None:
             step.detail = steps.say(chosen, names=shelf.names(keys))
@@ -196,7 +194,7 @@ class Answering:
         written = [] if self._work.former else list(turn.blocks)
         step = steps.begin("resume" if written else "write")
         total = sum(len(reading.quotes) for reading in brief.readings)
-        step.detail = steps.say("sorting", n=total)
+        step.detail = sorting = steps.say("sorting", n=total)
 
         def wrote(block: Block) -> None:
             if self._work.former:
@@ -208,10 +206,10 @@ class Answering:
             steps.saved()
 
         def thinking(tokens: int) -> None:
-            step.detail = steps.thinking("sorting", tokens, n=total)
+            step.detail = steps.thinking(sorting, tokens)
 
-        def writing(kind: str, title: str, item: str) -> None:
-            step.detail = steps.writing(kind, title, item) or step.detail
+        def writing(*now: str) -> None:
+            step.detail = steps.writing(*now) or step.detail
 
         def gathered() -> list[str]:
             return [
