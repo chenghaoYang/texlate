@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 // 与 Mac 应用的往来：菜单栏内容、点菜单、交来的文件、角标。
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
-import { takeFiles, waitingFiles } from "../shell/inbox";
+import { GLYPHS } from "../components/glyphs";
+import { dragged, setDragged, takeFiles, waitingFiles } from "../shell/inbox";
 import { bindMac } from "../shell/mac";
 import { findCommand, menuSummary } from "../shell/menubar";
 import { resetRouterForTest, route } from "../router";
@@ -12,10 +15,13 @@ import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import {
     closePalette,
+    inParts,
+    openPalette,
     palette,
     provideCommands,
     type Command,
 } from "../ui/commands";
+import { singleKeys } from "../ui/keys";
 import { snap } from "./fakes";
 
 const nothing = () => {};
@@ -27,9 +33,17 @@ const command = (id: string, more: Partial<Command> = {}): Command => ({
 });
 
 describe("菜单栏内容", () => {
-    it("有对象的命令归「论文」并写明是哪一篇，其余默认归「显示」", () => {
+    it("对论文做的归「论文」，其余默认归「显示」，有对象的写明是谁并排在前面", () => {
         const menus = menuSummary([
-            { subject: "注意力机制", commands: [command("star")] },
+            {
+                subject: "注意力机制",
+                papers: ["task:a"],
+                commands: [command("star"), command("open", { menu: "file" })],
+            },
+            {
+                subject: "为什么要除以根号 d",
+                commands: [command("stop")],
+            },
             {
                 commands: [
                     command("sort"),
@@ -42,6 +56,8 @@ describe("菜单栏内容", () => {
             menus.map((m) => [m.place, m.title, m.items.map((x) => x.id)]),
         ).toEqual([
             ["paper", "注意力机制", ["star"]],
+            ["view", "为什么要除以根号 d", ["stop"]],
+            ["file", undefined, ["open"]],
             ["view", undefined, ["sort"]],
             ["go", undefined, ["go"]],
         ]);
@@ -56,12 +72,32 @@ describe("菜单栏内容", () => {
         expect(rest).toEqual([]);
     });
 
-    it("短名单展开成子菜单，其余下一层加省略号，且不为此取数据", () => {
+    it("分好段的命令在每段之间有分隔线，空的一段不留线", () => {
+        const commands = inParts([
+            [],
+            [command("open"), command("peek")],
+            [],
+            [command("remove")],
+        ]);
+        expect(
+            menuSummary([{ commands }])[0]!.items.map((item) => [
+                item.id,
+                !!item.divided,
+            ]),
+        ).toEqual([
+            ["open", false],
+            ["peek", false],
+            ["remove", true],
+        ]);
+    });
+
+    it("短名单展开成子菜单，不带省略号；其余下一层带，且不为此取数据", () => {
         const load = vi.fn(async () => []);
         const [menu] = menuSummary([
             {
                 commands: [
                     command("look", {
+                        label: "look…",
                         submenu: true,
                         children: () => [command("dark", { checked: true })],
                     }),
@@ -77,6 +113,44 @@ describe("菜单栏内容", () => {
         expect(load).not.toHaveBeenCalled();
     });
 
+    it("系统画的字没有自动间隙：中文与字母、数字之间补上空格", () => {
+        const [menu] = menuSummary([
+            {
+                subject: "给Transformer提速2倍",
+                papers: ["task:a"],
+                commands: [
+                    command("pdf", { label: "打开PDF原文" }),
+                    command("copy", {
+                        label: "复制BibTeX",
+                        children: () => [],
+                    }),
+                ],
+            },
+        ]);
+        expect(menu!.title).toBe("给 Transformer 提速 2 倍");
+        expect(menu!.items.map((item) => item.label)).toEqual([
+            "打开 PDF 原文",
+            "复制 BibTeX…",
+        ]);
+    });
+
+    it("关掉单字母快捷键以后，菜单里不再写它们，带修饰键的照写", () => {
+        const keys = () =>
+            menuSummary([
+                {
+                    commands: [
+                        command("star", { keys: "S" }),
+                        command("peek", { keys: "␣" }),
+                        command("info", { keys: "⌘I" }),
+                    ],
+                },
+            ])[0]!.items.map((item) => item.keys);
+        expect(keys()).toEqual(["S", "␣", "⌘I"]);
+        singleKeys.set("off");
+        expect(keys()).toEqual(["", "␣", "⌘I"]);
+        singleKeys.set("on");
+    });
+
     it("能按编号找到子菜单里的命令", () => {
         const dark = command("dark");
         const sets = [
@@ -88,6 +162,20 @@ describe("菜单栏内容", () => {
         ];
         expect(findCommand(sets, "dark")).toBe(dark);
         expect(findCommand(sets, "none")).toBeUndefined();
+    });
+
+    it("网页的图标在系统菜单里都有对应的符号", () => {
+        const table = readFileSync(
+            resolve(process.cwd(), "../scripts/macos/app/MenuIcon.swift"),
+            "utf8",
+        );
+        const native = new Set(
+            [...table.matchAll(/"(\w+)": "/g)].map(([, name]) => name),
+        );
+        // 拖动把手不会出现在菜单里，GitHub 的标志系统里没有
+        expect(Object.keys(GLYPHS).filter((name) => !native.has(name))).toEqual(
+            ["drag", "github"],
+        );
     });
 });
 
@@ -119,7 +207,11 @@ describe("在 Mac 应用里", () => {
         dispose = createRoot((off) => {
             provideCommands(() => ({
                 commands: [
-                    command("star", { checked: starred(), run: star }),
+                    command("star", {
+                        keys: "S",
+                        checked: starred(),
+                        run: star,
+                    }),
                     command("move", { children: () => [command("a")] }),
                 ],
             }));
@@ -158,6 +250,42 @@ describe("在 Mac 应用里", () => {
         expect(palette()?.at?.id).toBe("move");
     });
 
+    it("命令面板开着时点菜单：先收起面板，焦点回到页面再执行", () => {
+        openPalette();
+        star.mockImplementation(() => expect(palette()).toBeUndefined());
+        receive({ type: "command", id: "star" });
+        expect(star).toHaveBeenCalledOnce();
+    });
+
+    it("开关单字母快捷键后，菜单栏跟着换", () => {
+        singleKeys.set("off");
+        expect(last("menus").menus[0].items[0].keys).toBe("");
+        singleKeys.set("on");
+        expect(last("menus").menus[0].items[0].keys).toBe("S");
+    });
+
+    it("光标在不在文字里随时告诉应用，输入框连同焦点一起撤下时也不例外", () => {
+        const typing = () => last("typing").on;
+        expect(typing()).toBe(false);
+        const box = document.createElement("input");
+        document.body.append(box);
+        box.focus();
+        expect(typing()).toBe(true);
+        // 与 WebKit 一样，撤下有焦点的元素时没有失焦事件；松开按键时才知道
+        box.remove();
+        expect(typing()).toBe(true);
+        document.body.dispatchEvent(
+            new KeyboardEvent("keyup", { key: "Enter", bubbles: true }),
+        );
+        expect(typing()).toBe(false);
+    });
+
+    it("有文件拖到窗口上时，应用说有几个、几个能翻译", () => {
+        receive({ type: "dragging", files: 3, usable: 2 });
+        expect(dragged()).toMatchObject({ files: 3, usable: 2 });
+        setDragged(undefined);
+    });
+
     it("点通知直接到那一页", () => {
         receive({ type: "go", href: "#/reader/t1" });
         expect(route()).toEqual({ page: "reader", taskId: "t1" });
@@ -176,6 +304,41 @@ describe("在 Mac 应用里", () => {
         expect(route().page).toBe("home");
         expect(takeFiles()[0]!.name).toBe("论文.pdf");
         expect(waitingFiles()).toEqual([]);
+    });
+
+    it("几个文件里有读不到的：其余照常交，读不到的报出名字", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (url: string) => {
+                if (url.includes("bad")) throw new TypeError("Load failed");
+                return new Response("%PDF");
+            }),
+        );
+        const hand = (...names: string[]) =>
+            receive({
+                type: "files",
+                files: names.map((name) => ({
+                    name,
+                    url: `texlate-file://${name}/`,
+                })),
+            });
+        hand("a.pdf", "bad1.pdf", "b.pdf");
+        await vi.waitFor(() => expect(toast.toasts()).toHaveLength(1));
+        expect(takeFiles().map((file) => file.name)).toEqual([
+            "a.pdf",
+            "b.pdf",
+        ]);
+        expect(toast.toasts()[0]).toMatchObject({ kind: "err" });
+        expect(toast.toasts()[0]!.text).toContain("“bad1.pdf”");
+        toast.clear();
+
+        // 一个都读不到时留在原来的页面上
+        window.location.hash = "#/tasks";
+        resetRouterForTest();
+        hand("bad1", "bad2", "bad3", "bad4");
+        await vi.waitFor(() => expect(toast.toasts()).toHaveLength(1));
+        expect(route().page).toBe("tasks");
+        expect(toast.toasts()[0]!.text).toContain("“bad3” and 1 more");
     });
 
     it("翻译结束时人在别的应用里：交给系统通知，点开直接到这篇", async () => {

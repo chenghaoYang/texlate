@@ -269,7 +269,7 @@ describe("每天撰写没存上时", () => {
         );
         await open();
         await click("重新编排");
-        await click("每天由Claude撰写");
+        await click("每天由Claude Code撰写");
         expect(toasts()).toEqual(["设置没存上"]);
     });
 
@@ -278,7 +278,7 @@ describe("每天撰写没存上时", () => {
         const save = vi.spyOn(settingsStore, "save").mockResolvedValue({});
         await open();
         await click("重新编排");
-        await click("每天由Claude撰写");
+        await click("每天由Claude Code撰写");
         expect(toasts()).toEqual(["已停止每天撰写"]);
         undo();
         await tick();
@@ -318,7 +318,7 @@ describe("每天撰写没存上时", () => {
         await open();
         press.consent = true;
         await click("每天写一期");
-        expect(toasts()).toEqual(["Claude会每天写一期"]);
+        expect(toasts()).toEqual(["Claude Code会每天写一期"]);
         expect($(".story-invite")).toBeUndefined();
         undo();
         await tick();

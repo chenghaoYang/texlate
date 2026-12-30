@@ -11,6 +11,7 @@ import {
 } from "../api/client";
 import { pick } from "../i18n/pick";
 import { navigate } from "../router";
+import { settingRoute } from "../settings/items";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -187,7 +188,7 @@ export function remedyOf(
                   }
                 : {
                       label: s.settings,
-                      run: () => navigate({ page: "settings" }),
+                      run: () => navigate(settingRoute("services")),
                   };
         case "engine":
             return {

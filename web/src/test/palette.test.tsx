@@ -294,7 +294,7 @@ describe("下一层", () => {
         click("fresh");
         await go("g");
         expect(text($$(".palette-level")[0])).toBe("移到分组");
-        expect(rows().slice(0, 2)).toEqual(["VLM 与视频理解", "高效推理"]);
+        expect(rows().slice(0, 2)).toEqual(["VLM与视频理解", "高效推理"]);
         await go("2");
         await flush();
         expect(palette()).toBeUndefined();
@@ -306,7 +306,7 @@ describe("下一层", () => {
         click("fresh");
         await go("g");
         await write("视频");
-        expect(rows()).toEqual(["VLM 与视频理解", "新建分组「视频」"]);
+        expect(rows()).toEqual(["VLM与视频理解", "新建分组「视频」"]);
         await go("ArrowDown");
         await go("Enter");
         await flush();
@@ -335,7 +335,7 @@ describe("下一层", () => {
         await open();
         await summon();
         await write("深色");
-        expect(rows()).toContain("浅色或深色深色");
+        expect(rows()).toContain("外观深色");
     });
 });
 
@@ -345,13 +345,58 @@ describe("搜索", () => {
         await summon();
         await write("shipin");
         expect(rows()).toEqual(
-            expect.arrayContaining(["视频模型是学习器", "VLM 与视频理解"]),
+            expect.arrayContaining(["视频模型是学习器", "VLM与视频理解"]),
         );
         await write("learners");
         expect(active()).toBe("视频模型是学习器");
         await write("inference");
         await go("Enter");
         expect(route()).toEqual({ page: "reader", taskId: "video", seq: 3 });
+    });
+
+    it("名字里手打的空格不显示，照着看到的打、多打一个空格都搜得到", async () => {
+        await open({
+            report: {
+                title: "INTELLECT-4: Technical Report",
+                paper: filed("vlm", {
+                    title_zh: "INTELLECT-4 技术报告",
+                    sections: [
+                        {
+                            level: 1,
+                            title: "用 vLLM 推理",
+                            original: "Inference with vLLM",
+                            seq: 5,
+                        },
+                    ],
+                }),
+            },
+        });
+        vi.spyOn(api, "asks").mockResolvedValue({
+            papers: {},
+            threads: [
+                {
+                    id: "a",
+                    title: "MoE 有哪些做法",
+                    status: "done",
+                    turns: 1,
+                    updated_at: 0,
+                },
+            ],
+            suggestions: [],
+        });
+        await summon();
+        for (const typed of ["4技术报告", "4 技术报告"]) {
+            await write(typed);
+            expect(rows()[0]).toBe("INTELLECT-4技术报告");
+        }
+        for (const [typed, shown] of [
+            ["vlm与视频", "VLM与视频理解"],
+            ["用vllm推理", "用vLLM推理"],
+            ["moe有哪些", "MoE有哪些做法"],
+        ]) {
+            await write(typed);
+            expect(rows()[0]).toBe(shown);
+        }
     });
 
     it("输入法组字时不搜半截拼音，回车和方向键留给输入法", async () => {
@@ -379,11 +424,11 @@ describe("搜索", () => {
         await open();
         await summon();
         await write("量子引力");
-        expect(text($$(".palette-none")[0])).toBe("没有匹配「量子引力」的结果");
+        expect(text($$(".palette-none")[0])).toBe("没有匹配“量子引力”的结果");
         expect(rows()).toEqual([
             "提问：量子引力",
-            "在 arXiv 网站搜「量子引力」",
-            "关注「量子引力」这个方向",
+            "在arXiv网站搜“量子引力”",
+            "关注“量子引力”这个方向",
         ]);
         await go("ArrowUp");
         await go("Enter");
@@ -400,7 +445,7 @@ describe("搜索", () => {
         await write("https://arxiv.org/abs/2612.00001");
         expect(active()).toBe("视频模型是学习器");
         await write("2612.00009");
-        expect(active()).toBe("翻译 arXiv 2612.00009");
+        expect(active()).toBe("翻译arXiv 2612.00009");
         await go("Enter");
         expect(here()).toEqual({ page: "home", arxivId: "2612.00009" });
     });
@@ -414,7 +459,7 @@ describe("搜索", () => {
         field().value = "speculative";
         field().dispatchEvent(new Event("input", { bubbles: true }));
         const before = rows();
-        expect(text($$(".palette-busy")[0])).toContain("正在搜 arXiv");
+        expect(text($$(".palette-busy")[0])).toContain("正在搜arXiv");
         await vi.advanceTimersByTimeAsync(400);
         press("ArrowDown");
         const chosen = active();
@@ -445,7 +490,7 @@ describe("搜索", () => {
         field().value = "speculative d";
         field().dispatchEvent(new Event("input", { bubbles: true }));
         await vi.advanceTimersByTimeAsync(400);
-        expect(text($$(".palette-busy")[0])).toBe("没连上 arXiv 搜索");
+        expect(text($$(".palette-busy")[0])).toBe("没连上arXiv搜索");
     });
 
     it("多出来的收在一行里，点开后高亮落在新露出的第一条", async () => {
@@ -460,7 +505,7 @@ describe("搜索", () => {
         await summon();
         await write("video");
         const shown = rows();
-        expect(shown[6]).toBe("再显示 3 个");
+        expect(shown[6]).toBe("再显示3个");
         await go("ArrowUp", { metaKey: true });
         for (let i = 0; i < 6; i++) await go("ArrowDown");
         await go("Enter");
@@ -474,12 +519,12 @@ describe("搜索", () => {
         for (let i = 0; i < 3; i++) {
             await summon();
             await write("shipin");
-            while (active() !== "VLM 与视频理解") await go("ArrowDown");
+            while (active() !== "VLM与视频理解") await go("ArrowDown");
             await go("Enter");
         }
         await summon();
         await write("shipin");
-        expect(active()).toBe("VLM 与视频理解");
+        expect(active()).toBe("VLM与视频理解");
         $$('.palette-row[aria-selected="true"]')[0]!.dispatchEvent(
             new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
         );

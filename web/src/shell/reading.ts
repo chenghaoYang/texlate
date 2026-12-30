@@ -7,7 +7,7 @@ import { keyOf, paperCommands } from "../library/paperCommands";
 import { paperOf } from "../library/shelf";
 import { route } from "../router";
 import { taskStore } from "../stores/tasks";
-import { provideCommands, type CommandSet } from "../ui/commands";
+import { inParts, provideCommands, type CommandSet } from "../ui/commands";
 import { sh } from "./strings";
 
 /** 正在读的那一篇，不在阅读器里时没有 */
@@ -25,19 +25,19 @@ export function subjectFor(entry: Entry): CommandSet {
         title: sh.keys.paper,
         subject: titleOf(entry),
         papers: [keyOf(entry)],
-        commands: [
-            ...on.read,
-            ...on.group,
-            // 阅读器里 S 是左右同步滚动
-            ...on.keep.map((command) => ({ ...command, keys: undefined })),
-            ...on.ask,
-            ...on.atlas,
-            ...on.link,
-            ...on.cite,
-            ...on.title,
-            ...on.pdf,
-            ...on.reveal,
-        ],
+        commands: inParts([
+            [
+                ...on.read,
+                ...on.group,
+                // 阅读器里 S 是左右同步滚动
+                ...on.keep.map((command) => ({
+                    ...command,
+                    keys: undefined,
+                })),
+            ],
+            [...on.ask, ...on.atlas],
+            [...on.link, ...on.cite, ...on.title, ...on.pdf, ...on.reveal],
+        ]),
     };
 }
 

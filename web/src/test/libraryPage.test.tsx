@@ -3,11 +3,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { closePeek, peek } from "../explore/papers";
+import { PAGE_KEYS } from "../shell/pageKeys";
 import Tasks from "../pages/Tasks";
 import { taskStore } from "../stores/tasks";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
+import { unbound, unlisted } from "./_keys";
 import { mountToBody, unmountLast } from "./helpers";
 import { filed, group, paper } from "./_librarykit";
 import {
@@ -79,7 +81,7 @@ describe("清单", () => {
             },
         });
         expect(listed()).toEqual(["a", "c"]);
-        expect(item("a").getAttribute("aria-label")).toContain("2 个译本");
+        expect(item("a").getAttribute("aria-label")).toContain("2个译本");
         doubleClick(item("a"));
         expect(here()).toEqual({ page: "reader", taskId: "a" });
     });
@@ -118,12 +120,12 @@ describe("清单", () => {
                 ]),
             );
         expect(notes()).toEqual({
-            upload: "1 页",
-            partly: "部分译文 · 27 页",
-            begun: "2026 年 3 月 · 24 页",
-            running: "正在翻译 40% · 2026 年 10 月",
-            waiting: "2026 年 10 月",
-            broken: "翻译失败 · 2025 年 8 月",
+            upload: "1页",
+            partly: "部分译文 · 27页",
+            begun: "2026年3月 · 24页",
+            running: "正在翻译40% · 2026年10月",
+            waiting: "2026年10月",
+            broken: "翻译失败 · 2025年8月",
         });
 
         await choose("列表");
@@ -131,10 +133,10 @@ describe("清单", () => {
             [".lib-row-date", ".lib-row-pages", ".lib-row-state"].map((css) =>
                 text(item(id).querySelector(css)),
             );
-        expect(cells("upload")).toEqual(["", "1 页", ""]);
-        expect(cells("partly")).toEqual(["", "27 页", "部分译文"]);
-        expect(cells("begun")).toEqual(["2026.03", "24 页", ""]);
-        expect(cells("running")).toEqual(["2026.10", "", "正在翻译 40%"]);
+        expect(cells("upload")).toEqual(["", "1页", ""]);
+        expect(cells("partly")).toEqual(["", "27页", "部分译文"]);
+        expect(cells("begun")).toEqual(["2026.03", "24页", ""]);
+        expect(cells("running")).toEqual(["2026.10", "", "正在翻译40%"]);
         expect(cells("waiting")).toEqual(["2026.10", "", "排队中"]);
     });
 
@@ -169,7 +171,7 @@ describe("清单", () => {
             },
         });
         expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
-            "没能排成 PDF",
+            "没能排成PDF",
         );
         item("a").querySelector<HTMLElement>("[data-menu]")!.click();
         expect(menu()).toEqual(
@@ -181,7 +183,7 @@ describe("清单", () => {
     it("右键只列常用的三组和删除，其余在条目的「更多」里", async () => {
         await openLibrary({ tasks: { a: { arxiv_id: "2612.00001" }, b: {} } });
         const usual = [
-            ["打开", "速览", "AI 精读", "就这篇提问"],
+            ["打开", "速览", "AI精读", "就这篇提问"],
             ["稍后读", "标为已读"],
             ["移到分组…", "复制链接", "复制引用", "在访达中显示"],
             ["删除"],
@@ -210,8 +212,8 @@ describe("清单", () => {
         rightClick("a");
         expect(menuGroups()[2]).toEqual([
             "移到分组…",
-            "复制 2 个链接",
-            "复制 2 篇的引用",
+            "复制2个链接",
+            "复制2篇的引用",
         ]);
     });
 });
@@ -245,7 +247,7 @@ describe("继续阅读", () => {
             },
         });
         const notes = $$(".lib-again > span:last-child").map(text);
-        expect(notes).toEqual(["实验结果", "第 8 页"]);
+        expect(notes).toEqual(["实验结果", "第8页"]);
     });
 
     it("打开看了一眼的也列在这里，在清单里仍算未读", async () => {
@@ -256,7 +258,7 @@ describe("继续阅读", () => {
                 never: { paper: { reading: "unopened" } },
             },
         });
-        expect(text(document.querySelector(".lib-hero"))).toContain("第 1 页");
+        expect(text(document.querySelector(".lib-hero"))).toContain("第1页");
         expect(document.querySelectorAll(".lib-again")).toHaveLength(1);
         expect(chips()).toEqual(["在读1", "未读2"]);
         await chip("未读2");
@@ -418,7 +420,7 @@ describe("排序", () => {
         expect(heads()).toEqual(["视频理解1", "强化学习1", "未分组1"]);
         $$(".lib-sort")[0].click();
         await choose("发表时间");
-        expect(heads()).toEqual(["2026 年 12 月2", "2026 年 11 月1"]);
+        expect(heads()).toEqual(["2026年12月2", "2026年11月1"]);
     });
 });
 
@@ -473,7 +475,7 @@ describe("选中与键盘", () => {
         expect($$(".lib-bar")).toHaveLength(0);
         click("b", { metaKey: true });
         const bar = $$(".lib-bar")[0];
-        expect(text(bar.querySelector(".lib-bar-count"))).toBe("已选 2 篇");
+        expect(text(bar.querySelector(".lib-bar-count"))).toBe("已选2篇");
         expect([...bar.querySelectorAll("button > span")].map(text)).toEqual([
             "移到分组",
             "稍后读",
@@ -491,8 +493,15 @@ describe("选中与键盘", () => {
         click("a");
         click("c", { metaKey: true });
         const set = commandSets().find(({ subject }) => subject);
-        expect(set?.subject).toBe("已选 2 篇");
+        expect(set?.subject).toBe("已选2篇");
         expect(set?.papers).toEqual(["task:a", "task:c"]);
+    });
+
+    it("能按的键都列在设置里", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        expect(unlisted("library")).toEqual([]);
+        expect(unbound(PAGE_KEYS.library.commands)).toEqual([]);
     });
 
     it("空格速览选中的那篇，方向键换篇时选中跟着走", async () => {
@@ -692,13 +701,13 @@ describe("删除", () => {
         press("a", { metaKey: true });
         expect(picked()).toHaveLength(4);
         rightClick("a");
-        expect(menuGroups().at(-1)).toEqual(["删除 3 篇"]);
+        expect(menuGroups().at(-1)).toEqual(["删除3篇"]);
         press("Escape");
         list().focus();
         press("Backspace", { metaKey: true });
         await flush();
         expect([...trashed].sort()).toEqual(["a", "b", "c"]);
-        expect(lastToast()).toBe("3 篇移到「最近删除」");
+        expect(lastToast()).toBe("3篇移到「最近删除」");
         press("Backspace", { metaKey: true });
         await flush();
         expect(lastToast()).toContain("先停止再删除");
@@ -713,7 +722,7 @@ describe("删除", () => {
             },
         });
         await choose("更多");
-        await choose("删除没有译成的 2 篇");
+        await choose("删除没有译成的2篇");
         expect([...trashed].sort()).toEqual(["a", "b"]);
         expect(listed()).toEqual(["c"]);
     });

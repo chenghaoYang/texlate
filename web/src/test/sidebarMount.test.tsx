@@ -47,6 +47,9 @@ function watchWindow(): () => Record<string, number> {
                 .map(([type, fns]) => [type, fns.size] as const),
         );
 }
+/** 装上又摘干净的不算 */
+const still = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).filter(([, n]) => n));
 
 let dispose: (() => void) | undefined;
 
@@ -116,7 +119,7 @@ describe("侧栏里的论文分组", () => {
         }
         // 还是最初那一份，不是拆了重画的
         expect(all("#library-sidebar .side-head")[0]).toBe(node);
-        expect(listening()).toEqual(before);
+        expect(still(listening())).toEqual(still(before));
     });
 
     it("应用卸下后内容、命令和监听都不留，再打开仍是一份", async () => {

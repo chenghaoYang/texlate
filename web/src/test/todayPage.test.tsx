@@ -9,10 +9,12 @@ import {
     type TodayState,
 } from "../api/client";
 import { varied } from "../explore/today/issue";
+import { PAGE_KEYS } from "../shell/pageKeys";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { undo } from "../stores/undo";
 import { ty } from "../typography/strings";
+import { unbound, unlisted } from "./_keys";
 import { directionServer, theme } from "./_directionkit";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
@@ -162,6 +164,20 @@ describe("故事页", () => {
         expect(document.activeElement?.getAttribute("aria-label")).toBe(
             "打开故事：问题二",
         );
+    });
+
+    it("能按的键都列在设置里，故事里的和论文上的合起来一个不少", async () => {
+        await open(state(), "#/discover?story=一");
+        expect(unlisted("today")).toEqual([]);
+        const inStory = unbound(PAGE_KEYS.today.commands);
+        // 调字号的键跟着故事里的「Aa」
+        expect(inStory).not.toContain("⌘+");
+        button("返回今日")!.click();
+        await vi.waitFor(() => expect($("#story-title")).toBeUndefined());
+        $(".today-shelf [data-roam]")!.focus();
+        expect(unlisted("today")).toEqual([]);
+        const onPaper = unbound(PAGE_KEYS.today.commands);
+        expect(inStory.filter((key) => onPaper.includes(key))).toEqual([]);
     });
 
     it("直接打开网址也能返回今日，看过的不再算没看", async () => {
@@ -316,7 +332,9 @@ describe("我的兴趣", () => {
 describe("请本机助手撰写", () => {
     it("第一次用时问一次，同意后当场写一期", async () => {
         const { build } = await open(state({ consent: false }));
-        expect($(".story-invite")?.textContent).toContain("让Claude来写这一页");
+        expect($(".story-invite")?.textContent).toContain(
+            "让Claude Code来写这一页",
+        );
         button("每天写一期")!.click();
         await flush();
         expect(build).toHaveBeenCalledWith({
@@ -332,7 +350,7 @@ describe("请本机助手撰写", () => {
         await flush();
         const listed = [...document.querySelectorAll(".ui-menu [role^=menu]")];
         expect(listed.map((el) => el.textContent.trim())).toEqual([
-            "Claude",
+            "Claude Code",
             "Codex",
         ]);
         (listed[1] as HTMLElement).click();
@@ -379,7 +397,7 @@ describe("请本机助手撰写", () => {
                 job: { ...idle, status: "error", error },
             }),
         );
-        button("换 Claude 写")!.click();
+        button("换Claude Code写")!.click();
         await flush();
         expect(save).toHaveBeenCalledWith({ explore_agent: "claude" });
         expect(build).toHaveBeenCalledWith({ mode: "agent" });

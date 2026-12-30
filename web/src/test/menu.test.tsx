@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { singleKeys } from "../ui/keys";
 import { contextMenu, MenuHost, showMenu, type MenuEntry } from "../ui/menu";
 import { mountToBody } from "./helpers";
 
@@ -83,24 +84,72 @@ describe("右键菜单", () => {
         vi.restoreAllMocks();
     });
 
-    it("从对话框里弹出的菜单也在对话框里，Esc 只收菜单", () => {
-        mountToBody(() => <MenuHost />);
-        const dialog = document.createElement("dialog");
-        dialog.open = true;
-        dialog.innerHTML = "<p><button>下载…</button></p>";
-        document.body.append(dialog);
-        showMenu(dialog.querySelector("button")!, [item("译文 PDF")]);
-        const menu = dialog.querySelector(".ui-menu")!;
-        expect(menu).not.toBeNull();
+    it("用键盘打开的一开始就停在第一个能用的项上，用鼠标打开的不预先选", () => {
+        mountToBody(() => (
+            <>
+                <button>更多</button>
+                <MenuHost />
+            </>
+        ));
+        const button = document.querySelector("button")!;
+        const entries = [item("重试", { disabled: true }), item("打开")];
+        // jsdom 分不清焦点是怎么来的，由测试说明
+        const byKeys = vi.spyOn(button, "matches");
+        for (const [keyboard, at] of [
+            [true, "打开"],
+            [false, "重试打开"],
+        ] as const) {
+            byKeys.mockReturnValue(keyboard);
+            showMenu(button, entries);
+            expect(document.activeElement?.textContent).toBe(at);
+            document
+                .querySelector(".ui-menu")!
+                .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        }
+    });
+
+    it("关掉单字母快捷键以后，按钮菜单里也不再写它们", () => {
+        mountToBody(() => (
+            <>
+                <button>更多</button>
+                <MenuHost />
+            </>
+        ));
+        const hints = () => {
+            showMenu(document.querySelector("button")!, [
+                item("稍后读", { keys: "S" }),
+                item("简介", { keys: "⌘I" }),
+            ]);
+            return [...document.querySelectorAll(".ui-menu kbd")].map(
+                (el) => el.textContent,
+            );
+        };
+        expect(hints()).toEqual(["S", "⌘I"]);
+        singleKeys.set("off");
+        expect(hints()).toEqual(["⌘I"]);
+        singleKeys.set("on");
+    });
+
+    it("Esc 只收菜单，不连同底下的对话框一起关；焦点回到原来的按钮", () => {
+        mountToBody(() => (
+            <>
+                <button>更多</button>
+                <MenuHost />
+            </>
+        ));
+        const button = document.querySelector("button")!;
+        button.focus();
+        showMenu(button, [item("打开")]);
         const e = new KeyboardEvent("keydown", {
             key: "Escape",
             bubbles: true,
             cancelable: true,
         });
-        menu.dispatchEvent(e);
+        document.querySelector(".ui-menu")!.dispatchEvent(e);
+        // 没有拦下的 Esc，浏览器会拿去关对话框
         expect(e.defaultPrevented).toBe(true);
         expect(names()).toEqual([]);
-        dialog.remove();
+        expect(document.activeElement).toBe(button);
     });
 
     it("系统菜单返回的序号对应过滤之后的那一项", async () => {
@@ -109,5 +158,23 @@ describe("右键菜单", () => {
         vi.stubGlobal("webkit", { messageHandlers: { menu: { postMessage } } });
         rightClick([item("粘贴", { disabled: true }), "-", open]);
         await vi.waitFor(() => expect(open.run).toHaveBeenCalledOnce());
+    });
+
+    it("系统画的字没有自动间隙：交给它的菜单里补上空格，网页自己画的不补", () => {
+        const entries: MenuEntry[] = [
+            item("打开PDF原文"),
+            { group: "移到3个分组", items: [item("复制BibTeX")] },
+        ];
+        const postMessage = vi.fn().mockResolvedValue(null);
+        vi.stubGlobal("webkit", { messageHandlers: { menu: { postMessage } } });
+        rightClick(entries);
+        expect(postMessage.mock.lastCall![0].items).toMatchObject([
+            { label: "打开 PDF 原文" },
+            { group: "移到 3 个分组", items: [{ label: "复制 BibTeX" }] },
+        ]);
+        vi.unstubAllGlobals();
+        mountToBody(() => <MenuHost />);
+        rightClick(entries);
+        expect(names()[0]).toBe("打开PDF原文");
     });
 });

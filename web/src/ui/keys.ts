@@ -46,3 +46,7 @@ export const singleKeys = preference("texlate-single-keys", [
     "on",
     "off",
 ] as const);
+
+/** 写在菜单和面板里的快捷键。单字符的关掉以后就不写了，按了也没有反应 */
+export const liveKeys = (keys: string | undefined): string | undefined =>
+    keys && isSingle(keys) && singleKeys.get() === "off" ? undefined : keys;

@@ -21,7 +21,7 @@ import {
     translatePaper,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { provideCommands, type Command } from "../ui/commands";
+import { inParts, provideCommands, type Command } from "../ui/commands";
 import type { MenuEntry } from "../ui/menu";
 import { copyCitations } from "./cite";
 import { frame, paperAt, stepFrom } from "./roam";
@@ -46,7 +46,7 @@ function actions(paper: PaperCard, entry: Element): Command[][] {
                 id: "paper-peek",
                 label: s.peek,
                 icon: "eye",
-                keys: s.space,
+                keys: "␣",
                 run: () => peekPaper(paper, entry, stepFrom(entry)),
             },
             {
@@ -154,10 +154,11 @@ export function paperFocus(): {
         return at && paper
             ? {
                   subject: titleOf(paper, currentLang() === "zh"),
-                  commands: [
-                      ...actions(paper, frame(at)).flat(),
-                      ...charts(paper),
-                  ],
+                  papers: [paper.key],
+                  commands: inParts([
+                      ...actions(paper, frame(at)),
+                      charts(paper),
+                  ]),
               }
             : { commands: [] };
     });

@@ -80,6 +80,26 @@ it("提炼要点会用掉额度，说明之后点了才发请求", async () => {
     expect(edits).toEqual([{ action: "enrich", task_id: "a" }]);
 });
 
+it("「下载…」的菜单贴着这个按钮弹出，不管焦点在哪", async () => {
+    await open({}, { status: "done", published_rev: 1 });
+    vi.spyOn(api, "files").mockResolvedValue({
+        artifacts: { "zh.pdf": { url: "/zh.pdf" } },
+    } as never);
+    const button = [...info().querySelectorAll("button")].find(
+        (el) => text(el) === "下载…",
+    )!;
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(700, 500, 60, 20),
+    );
+    // WebKit 点按钮不给焦点，焦点仍在面板的正文上
+    expect(document.activeElement).not.toBe(button);
+    button.click();
+    await flush();
+    const menu = $$<HTMLElement>(".ui-menu")[0];
+    expect([menu.style.left, menu.style.top]).toEqual(["700px", "524px"]);
+    expect(menu.closest("dialog")).toBe(button.closest("dialog"));
+});
+
 it("没译成的在这里写明原因，并给出下一步", async () => {
     await open(
         {},
@@ -91,7 +111,7 @@ it("没译成的在这里写明原因，并给出下一步", async () => {
         },
     );
     const trouble = $$(".lib-info-trouble")[0];
-    expect(text(trouble)).toContain("作者没有在 arXiv 提供 LaTeX 源码");
+    expect(text(trouble)).toContain("作者没有在arXiv提供LaTeX源码");
     const translate = vi.spyOn(api, "translate").mockResolvedValue({
         task_id: "html",
     } as never);

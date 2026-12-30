@@ -69,9 +69,9 @@ describe("一次放进来几篇", () => {
             },
         });
         await paste(THREE);
-        expect(title()).toBe("3 篇论文");
+        expect(title()).toBe("3篇论文");
         expect(names()).toEqual(["DeepSeek-R1", "DeepSeek-V3", "Third Paper"]);
-        expect(text($$(".home-actions .ui-pill")[0])).toBe("翻译这 3 篇");
+        expect(text($$(".home-actions .ui-pill")[0])).toBe("翻译这3篇");
         const front = () => text($$(".home-front b")[0]);
         await vi.waitFor(() => expect(front()).toBe("DeepSeek-R1"));
         $$(".home-queue > li > button:first-child")[2].click();
@@ -95,7 +95,7 @@ describe("一次放进来几篇", () => {
             new Promise((resolve) => (answer = resolve)),
         );
         await paste("2501.21001 2412.21002");
-        expect(lines()).toEqual(Array(2).fill("正在 arXiv 上认这篇论文…"));
+        expect(lines()).toEqual(Array(2).fill("正在arXiv上认这篇论文…"));
         const known = {
             arxiv_id: "2412.21002",
             title: "Second Paper",
@@ -105,7 +105,7 @@ describe("一次放进来几篇", () => {
         await settle();
         expect(queue()).toEqual([
             "arXiv:2501.21001 | 没有查到题目，仍然可以翻译",
-            "Second Paper | arXiv:2412.21002 · 2024 年 12 月",
+            "Second Paper | arXiv:2412.21002 · 2024年12月",
         ]);
     });
 
@@ -121,11 +121,11 @@ describe("一次放进来几篇", () => {
         const real = server.translate.getMockImplementation();
         await paste("2501.20001 2412.20002");
         const held = hold(server.translate as never, real);
-        await choose("翻译这 2 篇");
-        expect(words()).toContain("正在提交第 1 篇，共 2 篇");
+        await choose("翻译这2篇");
+        expect(words()).toContain("正在提交第1篇，共2篇");
         expect(held.waiting).toHaveLength(1);
         await held.next();
-        expect(words()).toContain("正在提交第 2 篇，共 2 篇");
+        expect(words()).toContain("正在提交第2篇，共2篇");
         await held.next();
         expect(server.translate.mock.calls.map(([id]) => id)).toEqual([
             "2501.20001",
@@ -142,16 +142,16 @@ describe("一次放进来几篇", () => {
         const real = server.translate.getMockImplementation();
         await paste("2501.20001 2412.20002 2301.20003");
         const held = hold(server.translate as never, real);
-        await choose("翻译这 3 篇");
+        await choose("翻译这3篇");
         expect(buttons()).toEqual([
             "不译《arXiv:2412.20002》",
             "不译《arXiv:2301.20003》",
         ]);
-        expect(words()).toContain("正在提交第 1 篇，共 3 篇");
+        expect(words()).toContain("正在提交第1篇，共3篇");
         await choose("不译《arXiv:2412.20002》");
-        expect(words()).toContain("正在提交第 1 篇，共 2 篇");
+        expect(words()).toContain("正在提交第1篇，共2篇");
         await held.next();
-        expect(words()).toContain("正在提交第 2 篇，共 2 篇");
+        expect(words()).toContain("正在提交第2篇，共2篇");
         await held.next();
         expect(server.translate.mock.calls.map(([id]) => id)).toEqual([
             "2501.20001",
@@ -168,7 +168,7 @@ describe("一次放进来几篇", () => {
                 ? Promise.reject(new ApiError(503, "队列满了"))
                 : real(id, ...rest),
         );
-        await choose("翻译这 3 篇");
+        await choose("翻译这3篇");
         await settle();
         expect(server.rows.map((row) => row.arxiv_id)).toEqual([
             "2501.20001",
@@ -194,7 +194,7 @@ describe("一次放进来几篇", () => {
         // 收不下的当场就说
         expect(words()).toContain("table.xlsx：不支持这种文件");
         await paste("2412.20002 2501.20001");
-        expect(words()).toContain("又收到 2 篇，提交完就放上来");
+        expect(words()).toContain("又收到2篇，提交完就放上来");
         expect(title()).toBe("arXiv:2501.20001");
         await held.next();
         expect(names()).toEqual(["late", "arXiv:2412.20002"]);

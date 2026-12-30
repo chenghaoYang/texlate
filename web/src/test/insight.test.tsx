@@ -89,7 +89,9 @@ describe("开始与写作途中", () => {
             action: "analyze",
             question: "",
         });
-        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
     });
 
     it.each(["pending", "failed", "missing", "newer"] as const)(
@@ -180,7 +182,7 @@ describe("开始与写作途中", () => {
         const server = serveInsight({ pace });
         await open();
         expect(document.body.textContent).toContain(
-            tidySpaces(s.emptyText("Claude", pace)),
+            tidySpaces(s.emptyText("Claude Code", pace)),
         );
         server.state.draft = writing();
         button(s.start)!.click();
@@ -195,11 +197,9 @@ describe("开始与写作途中", () => {
 
     it("一口气写完的助手，不分开说第一段", () => {
         expect(s.usual({ first: 38, whole: 65 })).toBe(
-            "通常约 40 秒后出现第一段，1 分钟左右写完。",
+            "通常约40秒后出现第一段，1分钟左右写完。",
         );
-        expect(s.usual({ first: 118, whole: 120 })).toBe(
-            "通常 2 分钟左右写完。",
-        );
+        expect(s.usual({ first: 118, whole: 120 })).toBe("通常2分钟左右写完。");
     });
 
     it("连不上服务时留着已有的内容，自己重新连上", async () => {
@@ -214,7 +214,9 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.offline]);
         expect(words(".insight-verdict")).toEqual(["先看这句"]);
         await pass(4000);
-        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
     });
 });
 
@@ -272,7 +274,9 @@ describe("停下、没写成与重写", () => {
             action: "refresh",
             question: "",
         });
-        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
     });
 
     it("什么都没写出来时说明原因，给一个再试的按钮", async () => {
@@ -363,7 +367,7 @@ describe("停下、没写成与重写", () => {
         const [now, kept] = [told(900, "新的"), told(100, "旧的")];
         const server = serveInsight({ reading: now, previous: kept });
         await open();
-        expect(words("footer").join()).toContain("另一份是 Claude");
+        expect(words("footer").join()).toContain("另一份是Claude");
         for (const [to, shown] of [
             [kept, "旧的"],
             [now, "新的"],

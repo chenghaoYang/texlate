@@ -9,6 +9,7 @@ import Segmented from "../components/Segmented";
 import { GLYPHS } from "../components/glyphs";
 import PaperFace from "../paper/PaperFace";
 import PaperLockup from "../paper/PaperLockup";
+import KeyList from "../shell/KeyList";
 import PageHeader from "../ui/PageHeader";
 import Popover from "../ui/Popover";
 import Sheet from "../ui/Sheet";
@@ -18,6 +19,8 @@ import { watchFigures } from "../ui/figures";
 import { MenuHost, showMenu } from "../ui/menu";
 import ArtGallery from "./ArtGallery";
 import BlockGallery from "./BlockGallery";
+import FormGallery from "./FormGallery";
+import LayerGallery from "./LayerGallery";
 
 const thread = ask as unknown as AskThread;
 const papers = Object.values(thread.papers) as PaperCard[];
@@ -35,6 +38,27 @@ function Section(props: { id: string; title: string; children: JSX.Element }) {
         </Show>
     );
 }
+
+/** 单字母的一行在设置里关掉单字母快捷键以后变淡 */
+const keys = (label: string, ...keys: string[]) => ({
+    label,
+    keys,
+    aliases: [],
+});
+const KEYS = [
+    {
+        title: "通用",
+        rows: [keys("命令面板", "⌘K"), keys("撤销", "⌘Z")],
+    },
+    {
+        title: "阅读",
+        rows: [
+            keys("标为已读", "E"),
+            keys("翻屏", "␣"),
+            keys("跳到选中的引用", "⎋", "↩"),
+        ],
+    },
+];
 
 const row = {
     display: "flex",
@@ -115,6 +139,13 @@ export default function Gallery() {
                     <button type="button" class="ui-pill lg" disabled>
                         不可用
                     </button>
+                    <button
+                        type="button"
+                        class="ui-pill lg"
+                        style={{ outline: "var(--ring)" }}
+                    >
+                        键盘停在这里
+                    </button>
                     <button type="button" class="ui-link">
                         查看全部
                     </button>
@@ -137,7 +168,7 @@ export default function Gallery() {
                 <div style={{ width: "320px", "margin-top": "16px" }}>
                     <Switch
                         label="每天自动编辑"
-                        note="由本机 Claude 撰写"
+                        note="由本机助手撰写"
                         checked={on()}
                         onChange={setOn}
                     />
@@ -152,6 +183,15 @@ export default function Gallery() {
                         onInput={setSize}
                     />
                 </div>
+            </Section>
+            <Section id="forms" title="选项与设置行">
+                <FormGallery />
+            </Section>
+            <Section id="keys" title="快捷键一览">
+                <KeyList groups={KEYS} />
+            </Section>
+            <Section id="layers" title="对话框与提示条">
+                <LayerGallery />
             </Section>
             <Section id="overlays" title="面板与菜单">
                 <div style={row} onContextMenu={menu}>

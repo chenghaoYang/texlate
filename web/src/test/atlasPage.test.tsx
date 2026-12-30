@@ -125,7 +125,7 @@ describe("还没有图", () => {
         server.now = state(atlasOf(18));
         await pass(1500);
         expect($(".atlas-map")).toBeDefined();
-        expect(text(".atlas-title")).toContain("18 篇论文");
+        expect(text(".atlas-title")).toContain("18篇论文");
         expect(build).toHaveBeenCalledTimes(1);
     });
 
@@ -226,7 +226,7 @@ it("几百篇要分好几帧才整理得完：这期间说正在画，不当成�
     expect($(".atlas-map")).toBeUndefined();
     expect($(".atlas")?.getAttribute("aria-busy")).toBe("true");
     await pass(200);
-    expect(text(".atlas-title")).toContain("18 篇论文");
+    expect(text(".atlas-title")).toContain("18篇论文");
     expect(build).not.toHaveBeenCalled();
 });
 
@@ -284,7 +284,7 @@ describe("已经有图", () => {
         server.now = state(atlasOf(18));
         await pass(4200);
         expect(read.mock.calls.length).toBeGreaterThan(calls);
-        expect(text(".atlas-title")).toContain("18 篇论文");
+        expect(text(".atlas-title")).toContain("18篇论文");
     });
 
     it("换了分组就去取新图，连着改几次只取一次", async () => {
@@ -331,9 +331,9 @@ describe("离开再回来", () => {
         await open({ now: state(atlas) });
         const { nodes, ...rest } = redrawn(atlas);
         await visit(state({ ...rest, nodes: nodes.slice(1) }));
-        expect(text(".atlas-title")).toContain("18 篇论文");
+        expect(text(".atlas-title")).toContain("18篇论文");
         await pass(500);
-        expect(text(".atlas-title")).toContain("17 篇论文");
+        expect(text(".atlas-title")).toContain("17篇论文");
     });
 
     it("接口连不上也照样能看，自己再连", async () => {

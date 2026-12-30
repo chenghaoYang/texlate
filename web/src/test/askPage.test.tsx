@@ -6,6 +6,7 @@ import AskPage from "../explore/ask/AskPage";
 import { setItem } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
 import { navigate, resetRouterForTest } from "../router";
+import { PAGE_KEYS } from "../shell/pageKeys";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { undo } from "../stores/undo";
@@ -26,6 +27,7 @@ import {
     type,
     words,
 } from "./_askkit";
+import { unbound, unlisted } from "./_keys";
 import { flush } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
 
@@ -398,13 +400,13 @@ describe("停下与没答完", () => {
         };
         const use = async () => {
             await open("#/ask/a");
-            button("换 Codex 写")!.click();
+            button("换Codex写")!.click();
             await flush();
         };
 
         it("写了一半的接着写，已有的内容不丢", async () => {
             const { server, save } = switchable({
-                error: "Claude 额度用完了",
+                error: "Claude Code 额度用完了",
                 blocks: [bars()],
             });
             await use();
@@ -414,7 +416,7 @@ describe("停下与没答完", () => {
         });
 
         it("还没动笔的从头问一遍", async () => {
-            const { server } = switchable({ error: "Claude 还没有登录" });
+            const { server } = switchable({ error: "Claude Code 还没有登录" });
             await use();
             expect(server.ask).toHaveBeenCalledWith(
                 sent({ question: "问题", thread_id: "a" }),
@@ -425,7 +427,7 @@ describe("停下与没答完", () => {
             switchable({ error: "你库里的论文都没有谈到这个问题" });
             await open("#/ask/a");
             expect(button(s.again)).toBeTruthy();
-            expect(button("换 Codex 写")).toBeUndefined();
+            expect(button("换Codex写")).toBeUndefined();
         });
     });
 
@@ -557,6 +559,14 @@ describe("问过的", () => {
             expect(usable()).toContain("ask.remove");
         });
     });
+});
+
+it("能按的键都列在设置里", async () => {
+    // 有回答可读时才有调字号的键
+    serve(thread("a", [turn("问题", { blocks: [bars()] })]));
+    await open("#/ask/a");
+    expect(unlisted("ask")).toEqual([]);
+    expect(unbound(PAGE_KEYS.ask.commands)).toEqual([]);
 });
 
 describe("删除正在看的提问", () => {

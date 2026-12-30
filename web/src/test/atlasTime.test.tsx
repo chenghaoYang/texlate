@@ -93,9 +93,9 @@ describe("时间条", () => {
     it("拖出一段只看这一段，没有日期的不在场；点全部时间就回来", async () => {
         await openDesk(halfYear());
         expect(reading()).toEqual(["全部时间", 12]);
-        expect($(".atlas-strip-reading em")!.textContent).toContain("1 篇");
+        expect($(".atlas-strip-reading em")!.textContent).toContain("1篇");
         await drag(1, 3);
-        expect(reading()).toEqual(["2026 年 1 至 3 月", 6]);
+        expect(reading()).toEqual(["2026年1至3月", 6]);
         expect(await listed()).toEqual(
             ["库1", "库2", "库3", "新1", "新2", "新3"].sort(),
         );
@@ -107,9 +107,9 @@ describe("时间条", () => {
     it("往回拖也一样；点一个月只看那个月，再点一次放开", async () => {
         await openDesk(halfYear());
         await drag(4, 2);
-        expect(reading()).toEqual(["2026 年 2 至 4 月", 6]);
+        expect(reading()).toEqual(["2026年2至4月", 6]);
         await drag(6);
-        expect(reading()).toEqual(["2026 年 6 月", 2]);
+        expect(reading()).toEqual(["2026年6月", 2]);
         await drag(6);
         expect(reading()).toEqual(["全部时间", 12]);
     });
@@ -118,26 +118,26 @@ describe("时间条", () => {
         await openDesk(halfYear());
         await drag(1, 2);
         await drag(2, 4);
-        expect(reading()).toEqual(["2026 年 3 至 4 月", 4]);
+        expect(reading()).toEqual(["2026年3至4月", 4]);
         await point("pointerdown", at(3));
         await point("pointermove", at(3) + 500);
         await point("pointerup", at(3) + 500, 0);
-        expect(reading()).toEqual(["2026 年 5 至 6 月", 4]);
+        expect(reading()).toEqual(["2026年5至6月", 4]);
     });
 
     it("两头能用方向键挪，读屏听得到是几月；地图上的选中不跟着动", async () => {
         await openDesk(halfYear());
         const [from, to] = all("[role=slider]");
         from.focus();
-        expect(from.getAttribute("aria-valuetext")).toBe("2025 年 7 月");
+        expect(from.getAttribute("aria-valuetext")).toBe("2025年7月");
         for (let i = 0; i < 9; i++) await press("ArrowRight");
-        expect(from.getAttribute("aria-valuetext")).toBe("2026 年 4 月");
+        expect(from.getAttribute("aria-valuetext")).toBe("2026年4月");
         to.focus();
         await press("ArrowLeft");
-        expect(reading()).toEqual(["2026 年 4 至 5 月", 4]);
+        expect(reading()).toEqual(["2026年4至5月", 4]);
         // 两头不会交错
         await press("Home");
-        expect(reading()).toEqual(["2026 年 4 月", 2]);
+        expect(reading()).toEqual(["2026年4月", 2]);
         expect($(".atlas-panel")).toBeUndefined();
         await press("End");
         from.focus();
@@ -156,7 +156,7 @@ describe("时间条", () => {
     it("指着一个月，读数换成那个月的；移开就还原", async () => {
         await openDesk(halfYear());
         await point("pointermove", at(5), 0);
-        expect(reading()).toEqual(["2026 年 5 月", 2]);
+        expect(reading()).toEqual(["2026年5月", 2]);
         $(".atlas-strip-track")!.dispatchEvent(
             new PointerEvent("pointerleave"),
         );
@@ -202,10 +202,10 @@ describe("去掉一种论文", () => {
         expect(reading()).toEqual(["全部时间", 6]);
         expect((await listed()).filter((name) => /新/.test(name))).toEqual([]);
         await point("pointermove", at(5), 0);
-        expect(reading()).toEqual(["2026 年 5 月", 1]);
+        expect(reading()).toEqual(["2026年5月", 1]);
         await tap("已在库");
         await point("pointermove", at(5), 0);
-        expect(reading()).toEqual(["2026 年 5 月", 2]);
+        expect(reading()).toEqual(["2026年5月", 2]);
     });
 
     it("图重画后只剩去掉的那一种，照样显示，再点就从眼前的样子算起", async () => {

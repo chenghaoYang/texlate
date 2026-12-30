@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
-from texlate.channels.routing import Cooldowns, RoutedChannel, select_route
+from texlate.channels.routing import (
+    Cooldowns,
+    RoutedChannel,
+    credential_for,
+    select_route,
+)
 from texlate.channels.schema import (
     CHANNELS_FILE,
     MAX_CHANNELS,
@@ -23,14 +28,16 @@ from texlate.channels.schema import (
     ChannelInput,
     ChannelRecord,
     ChannelsFile,
+    ModelEntry,
     ProbeReport,
     RouteConfig,
     check_key_env,
     default_channel,
     key_fingerprint,
+    local_model_name,
+    wire_model,
 )
 from texlate.channels.validate import validate_model
-from texlate.core.config import env_raw
 from texlate.core.fs import UnreadableError, atomic_json, read_saved, set_aside
 from texlate.xlat.client import normalize_base_url
 
@@ -40,6 +47,19 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _SHOWN: Final = "翻译渠道的设置"
+
+#: 随探测记录存下的模型名上限。
+_KEPT_MODELS: Final = 50
+
+#: 测试期间改了这些，结果照样有效。
+_UNTESTED: Final = {
+    "name",
+    "preset",
+    "priority",
+    "max_concurrency",
+    "enabled",
+    "last_probe",
+}
 
 
 def _load_channel_tolerant(raw: object) -> ChannelRecord | None:
@@ -105,6 +125,33 @@ def _dedupe_ids(channels: list[ChannelRecord]) -> list[ChannelRecord]:
     return out[:MAX_CHANNELS]
 
 
+def _kept_probe(old: ChannelRecord, inp: ChannelInput, key: str) -> ProbeReport | None:
+    """地址或凭据变了，之前的测试全部作废；否则只丢掉改过的模型那几条。"""
+    if (
+        old.last_probe is None
+        or inp.base_url != old.base_url
+        or inp.protocol != old.protocol
+        or old.last_probe.key_fp != key_fingerprint(key)
+    ):
+        return None
+
+    def asked(entry: ModelEntry) -> tuple[str, str]:
+        return wire_model(entry), entry.reasoning_effort
+
+    report = old.last_probe.model_copy(deep=True)
+    known = {
+        asked(entry): report.models[local_model_name(entry)]
+        for entry in old.models
+        if local_model_name(entry) in report.models
+    }
+    report.models = {
+        local_model_name(entry): known[asked(entry)]
+        for entry in inp.models
+        if asked(entry) in known
+    }
+    return report
+
+
 def _normalize_for_save(
     raw: object, existing_by_id: dict[str, ChannelRecord]
 ) -> ChannelRecord:
@@ -138,18 +185,7 @@ def _normalize_for_save(
         if inp.api_key:
             key_env = ""
 
-    last_probe: ProbeReport | None = None
-    if (
-        existing is not None
-        and existing.last_probe is not None
-        and inp.base_url == existing.base_url
-        and inp.protocol == existing.protocol
-        and inp.models == existing.models
-        and existing.last_probe.key_fp == key_fingerprint(api_key or env_raw(key_env))
-    ):
-        last_probe = existing.last_probe.model_copy(deep=True)
-
-    return ChannelRecord(
+    record = ChannelRecord(
         id=pid,
         name=inp.name,
         preset=inp.preset,
@@ -161,8 +197,10 @@ def _normalize_for_save(
         enabled=inp.enabled,
         api_key=api_key,
         key_env=key_env,
-        last_probe=last_probe,
     )
+    if existing:
+        record.last_probe = _kept_probe(existing, inp, credential_for(record)[0])
+    return record
 
 
 class ChannelStore:
@@ -297,7 +335,10 @@ class ChannelStore:
         *,
         expected: ChannelRecord | None = None,
     ) -> bool:
-        """只将结果合并到探测开始时的配置。模型清单刷新不更新旧模型的测试时间。"""
+        """把结果合并进去；测试期间改了地址、凭据或模型时不算数，返回 ``False``。
+
+        只问模型清单时，不更新各个模型上次测试的时间。
+        """
         rep = (
             report.model_copy(deep=True)
             if isinstance(report, ProbeReport)
@@ -308,10 +349,12 @@ class ChannelStore:
             hit = next((c for c in data.channels if c.id == channel_id), None)
             if hit is None or (
                 expected is not None
-                and hit.model_dump(exclude={"last_probe"})
-                != expected.model_dump(exclude={"last_probe"})
+                and hit.model_dump(exclude=_UNTESTED)
+                != expected.model_dump(exclude=_UNTESTED)
             ):
                 return False
+            # 完整的目录只给正在挑选的人看，存下的够说明服务里有什么就行。
+            del rep.stage1.models[_KEPT_MODELS:]
             for result in rep.models.values():
                 # 试译文本只给发起测试的用户看，历史记录只保存判定与延迟。
                 result.sample = ""

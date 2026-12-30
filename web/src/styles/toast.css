@@ -36,6 +36,9 @@
     transition:
         transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
         opacity 0.18s ease-out;
+}
+/* 只在刚出现时从底下升上来；跟着对话框的开合换到另一层时不再演一遍 */
+.toast:not([data-placed]) {
     @starting-style {
         opacity: 0;
         transform: translate(-50%, 24px);
@@ -93,6 +96,9 @@
 }
 .toast.t-err .toast-body > svg {
     color: var(--danger);
+}
+.toast.t-note .toast-body > svg {
+    color: var(--ink-3);
 }
 .toast-body > .spinner {
     flex: none;
@@ -166,6 +172,8 @@
     .toast,
     .toast[data-placed] {
         transition: opacity 0.12s ease-out;
+    }
+    .toast:not([data-placed]) {
         @starting-style {
             transform: translate(-50%, calc(var(--lift) * -1))
                 scale(calc(1 - var(--depth) * 0.05));

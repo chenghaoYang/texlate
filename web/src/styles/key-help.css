@@ -102,53 +102,6 @@
     color: var(--ink-2);
     text-align: center;
 }
-.key-help-columns {
-    columns: 260px 3;
-    column-gap: 40px;
-}
-.key-help-columns > section {
-    break-inside: avoid;
-    padding-bottom: 20px;
-}
-.key-help-columns h3 {
-    margin: 0 0 5px;
-    color: var(--ink-2);
-    font: 600 var(--text-note) var(--font-ui);
-}
-.key-help-columns dl {
-    margin: 0;
-}
-.key-help-columns dl > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 4px 0;
-}
-.key-help-columns dt,
-.key-help-columns kbd {
-    transition: opacity var(--fade);
-}
-.key-help-columns .off > dt,
-.key-help-columns kbd.off {
-    opacity: 0.4;
-}
-.key-help-columns dd {
-    display: flex;
-    flex: none;
-    gap: 4px;
-    margin: 0;
-}
-.key-help-columns kbd {
-    min-width: 22px;
-    padding: 1px 6px;
-    border-radius: 5px;
-    background: var(--fill-3);
-    color: var(--ink-2);
-    font: 500 var(--text-note) var(--font-ui);
-    text-align: center;
-}
-
 .key-help > footer {
     flex: none;
     padding: 6px 24px;

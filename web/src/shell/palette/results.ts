@@ -31,7 +31,7 @@ export interface Result {
     note?: string;
     /** 右端的小字 */
     side?: string;
-    /** 上一层的名字，如「界面配色」 */
+    /** 上一层的名字，如「配色」 */
     path?: string;
     /** 同样算作名字的叫法 */
     names?: string[];

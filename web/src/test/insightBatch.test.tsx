@@ -153,7 +153,7 @@ describe("批量精读", () => {
         const broke = { status: "error", error: why, agent: "codex" } as const;
         const server = serve({ a: brief(), b: brief(broke) });
         await open("a", "b", "c");
-        button("换 Antigravity 写")!.click();
+        button("换Antigravity写")!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(asked("analyze", "b", "c"));
     });
@@ -180,7 +180,7 @@ describe("批量精读", () => {
             s.rowKept(why),
             "又快又准。",
         ]);
-        button("换 Antigravity 写")!.click();
+        button("换Antigravity写")!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(asked("refresh", "a", "b"));
     });
@@ -213,9 +213,9 @@ describe("批量精读", () => {
         const time = () => words(".insight-batch > footer > small");
         serve({}, { first: 40, whole: 60 });
         await open("a", "b", "c", "d", "e", "f", "g");
-        expect(time()).toEqual(["约 3 分钟"]);
+        expect(time()).toEqual(["约3分钟"]);
         document.querySelector<HTMLElement>("#insight-pick-b")!.click();
-        expect(time()).toEqual(["约 1 分钟"]);
+        expect(time()).toEqual(["约1分钟"]);
         button(s.unpick)!.click();
         button(s.startAll(7))!.click();
         await pass();
@@ -225,13 +225,13 @@ describe("批量精读", () => {
     });
 
     it.each([
-        [38, "约 40 秒"],
-        [71, "约 1 分钟"],
-        [92, "约 1 分半钟"],
-        [325, "约 5 分半钟"],
-        [800, "约 13 分钟"],
-        [6000, "约 1 个半小时"],
-        [10_900, "约 3 小时"],
+        [38, "约40秒"],
+        [71, "约1分钟"],
+        [92, "约1分半钟"],
+        [325, "约5分半钟"],
+        [800, "约13分钟"],
+        [6000, "约1个半小时"],
+        [10_900, "约3小时"],
     ])("%i 秒说成%s", (seconds, told) => {
         expect(s.about(seconds)).toBe(told);
     });

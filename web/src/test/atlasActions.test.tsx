@@ -139,7 +139,7 @@ describe("右键", () => {
         await desk.click(desk.at(a));
         await desk.click(desk.at(b), { metaKey: true });
         await rightClick(desk, desk.at(b));
-        expect(menu()[0]).toEqual(["对比这 2 篇", "就这 2 篇提问"]);
+        expect(menu()[0]).toEqual(["对比这2篇", "就这2篇提问"]);
         expect(menu().at(-1)).toEqual(["移出多选"]);
         await rightClick(desk, desk.at(some(desk, "candidate")));
         expect(menu()[0]).toContain("就这篇提问");
@@ -226,7 +226,7 @@ describe("提问", () => {
         expect(now.page === "ask" && now.scope).toEqual(
             isle.papers.slice(0, 12).map(({ key }) => key),
         );
-        expect(toast.toasts().at(-1)?.text).toContain("12 篇");
+        expect(toast.toasts().at(-1)?.text).toContain("12篇");
     });
 
     it("点问号打开这处空白，带着写好的问题和两边的论文去提问", async () => {

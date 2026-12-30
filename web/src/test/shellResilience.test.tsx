@@ -33,7 +33,7 @@ import ToastHost from "../components/ToastHost";
 import { navigate, resetRouterForTest, route } from "../router";
 import { watchConnection } from "../shell/connection";
 import DropHint from "../shell/DropHint";
-import { takeFiles, waitingFiles } from "../shell/inbox";
+import { dragged, setDragged, takeFiles, waitingFiles } from "../shell/inbox";
 import { sh } from "../shell/strings";
 import { watchTitle } from "../shell/title";
 import { toast } from "../stores/toastStore";
@@ -224,6 +224,45 @@ describe("把文件拖到窗口上", () => {
         drag("dragover", ["text/plain"]);
         expect(text()).toBe("");
         expect(drag("drop", ["text/plain"]).defaultPrevented).toBe(false);
+    });
+
+    it("浏览器不肯说有几个时，不写数量", () => {
+        mount(() => <DropHint />);
+        drag("dragover", ["Files"]);
+        expect(text()).toBe(sh.dropFiles(0));
+    });
+
+    it("Mac 应用会说有几个、几个能翻译；一个都不能时不接，也不留到下一次", () => {
+        vi.useFakeTimers();
+        mount(() => <DropHint />);
+        const effect = (e: Event) => (e as DragEvent).dataTransfer!.dropEffect;
+        setDragged({ files: 3, usable: 3 });
+        expect(effect(drag("dragover", ["Files"]))).toBe("copy");
+        expect(text()).toBe(sh.dropFiles(3));
+        setDragged({ files: 3, usable: 2 });
+        expect(text()).toBe(sh.dropSome(2));
+        setDragged({ files: 3, usable: 0 });
+        expect(text()).toBe(sh.dropNone);
+        expect(effect(drag("dragover", ["Files"]))).toBe("none");
+        vi.advanceTimersByTime(200);
+        expect(dragged()).toBeUndefined();
+    });
+
+    it("页面里拖起的图片也带着文件，不算；放下以后照常接", () => {
+        mount(() => <DropHint />);
+        const say = (type: string) =>
+            document.body.dispatchEvent(new Event(type, { bubbles: true }));
+        say("dragstart");
+        drag("dragover", ["Files"], [pdf()]);
+        expect(text()).toBe("");
+        say("dragend");
+        drag("dragover", ["Files"], [pdf()]);
+        expect(text()).toBe(sh.dropFiles(1));
+        // 拖着的条目被撤下，没有 dragend
+        say("dragstart");
+        say("pointerdown");
+        drag("dragover", ["Files"], [pdf()]);
+        expect(text()).toBe(sh.dropFiles(1));
     });
 
     it("拖出窗口后提示随即消失", () => {

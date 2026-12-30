@@ -35,7 +35,7 @@ phase-partial = 部分完成
 phase-fault = 失败
 phase-cancelled = 已取消
 phase-interrupted = 已中断
-phase-needs_auth = 需要授权
+phase-needs_auth = 缺少密钥
 
 # 条目面板任务区（modules/taskpane.ts）——空态文案与头部进行中计数。
 taskpane-empty = 暂无翻译任务。
@@ -46,7 +46,7 @@ flow-done = 翻译完成——PDF 已附加到条目。
 flow-done-missing = 翻译完成——PDF 已附加；未产出：{ $kinds }
 flow-partial-warn = 任务部分完成——个别段落可能未翻译。
 flow-already-translated = 该条目已翻译——请使用「在阅读器打开」查看。
-flow-needs-auth = 服务器需要登录——正在打开 { $serverUrl } 进行授权。
+flow-needs-auth = 还没有可用的模型服务——正在打开 { $serverUrl } 的设置，在那里填写密钥。
 flow-attach-failed = 无法附加译文 PDF：{ $detail }
 flow-batch-summary = { $failed ->
     [0] 批量翻译完成：{ $total } 个条目全部成功。

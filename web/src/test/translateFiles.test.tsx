@@ -91,7 +91,7 @@ describe("印着 arXiv 编号的 PDF", () => {
     it("arXiv 没有回答，也认得出库里已经译好，回车就是打开它", async () => {
         const server = await openTranslate({ tasks: [DONE] });
         await dropIn([pdf("2501.12948v1.pdf")]);
-        expect(words()).toContain("arXiv:2501.12948v1 · 22 页");
+        expect(words()).toContain("arXiv:2501.12948v1 · 22页");
         expect(words()).toContain("已经译好。");
         press("Enter", { metaKey: true });
         await settle();
@@ -134,8 +134,8 @@ describe("印着 arXiv 编号的 PDF", () => {
         await openTranslate({ arxiv: { "2501.12949v1": official } });
         await dropIn([pdf("r1.pdf", { ...FOUND, arxivId: "2501.12949v1" })]);
         expect(title()).toBe(official.title);
-        expect(words()).toContain("Daya Guo 等 2 人");
-        expect(words()).toContain("arXiv:2501.12949v1 · 2025 年 1 月 · 22 页");
+        expect(words()).toContain("Daya Guo等2人");
+        expect(words()).toContain("arXiv:2501.12949v1 · 2025年1月 · 22页");
     });
 
     it("六篇一起拖，编号合在一次请求里问，译过的一篇都不重译", async () => {
@@ -217,9 +217,9 @@ describe("文件还没读完就说了开始", () => {
         const server = await openTranslate();
         const slow = slowPdf("slow.pdf");
         await dropIn([pdf("2501.12948v1.pdf"), slow.file]);
-        await choose("翻译这 2 篇");
+        await choose("翻译这2篇");
         expect(queue()).toEqual([
-            "DeepSeek-R1: Incentivizing Reasoning | arXiv:2501.12948v1 · 22 页",
+            "DeepSeek-R1: Incentivizing Reasoning | arXiv:2501.12948v1 · 22页",
             "slow | 正在读取文件…",
         ]);
         expect(server.translate).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe("文件还没读完就说了开始", () => {
         await dropIn([slow.file]);
         focused().click();
         await dropIn([file("late.tex")]);
-        expect(words()).toContain("又收到 1 篇，提交完就放上来");
+        expect(words()).toContain("又收到1篇，提交完就放上来");
         await slow.finish();
         expect(server.translate).toHaveBeenCalledTimes(1);
         expect(server.upload).not.toHaveBeenCalled();
@@ -307,9 +307,9 @@ describe("一次拖进几个文件", () => {
         expect(over.defaultPrevented).toBe(true);
         await vi.waitFor(() => expect(names()).toEqual(["notes", "pack"]));
         expect(words()).toContain(
-            "table.xlsx、scan.pdf：不支持这种文件。可以换成 PDF、TeX、Word 或 EPUB。",
+            "table.xlsx、scan.pdf：不支持这种文件。可以换成PDF、TeX、Word或EPUB。",
         );
-        await choose("翻译这 2 篇");
+        await choose("翻译这2篇");
         await vi.waitFor(() =>
             expect(server.shareImport).toHaveBeenCalledTimes(1),
         );
@@ -321,7 +321,7 @@ describe("一次拖进几个文件", () => {
     it("超过大小的文件单独说明", async () => {
         await openTranslate();
         await dropIn([file("scan.pdf", "", 81 * 1024 * 1024)]);
-        expect(words()).toContain("scan.pdf：文件超过 80 MB");
+        expect(words()).toContain("scan.pdf：文件超过80 MB");
         expect(phase()).toBe("idle");
     });
 

@@ -43,20 +43,30 @@ export function bindWindow(root: HTMLElement): void {
     const active = () => {
         root.toggleAttribute("data-inactive", !document.hasFocus());
     };
-    const typing = (e: FocusEvent) => {
-        // 失焦事件的 relatedTarget 是接下来的焦点
-        const next = e.type === "focusin" ? e.target : e.relatedTarget;
-        void tell("typing", { on: editable(next) });
+    let typing: boolean | undefined;
+    const report = (focus: EventTarget | null) => {
+        const on = editable(focus);
+        if (on === typing) return;
+        typing = on;
+        void tell("typing", { on });
     };
+    // 失焦事件的 relatedTarget 是接下来的焦点
+    const moved = (e: FocusEvent) =>
+        report(e.type === "focusin" ? e.target : e.relatedTarget);
+    // 输入框连同焦点一起撤下时（如改完名字按回车），WebKit 不发失焦事件，松开时再看一眼
+    const check = () => report(document.activeElement);
     const off = onMac((event) => {
         if (event.type === "fullscreen") setFullscreen(event.on);
     });
     window.addEventListener("mousedown", down);
     window.addEventListener("focus", active);
     window.addEventListener("blur", active);
-    window.addEventListener("focusin", typing);
-    window.addEventListener("focusout", typing);
+    window.addEventListener("focusin", moved);
+    window.addEventListener("focusout", moved);
+    window.addEventListener("keyup", check, true);
+    window.addEventListener("pointerup", check, true);
     active();
+    check();
 
     createEffect(() => {
         root.toggleAttribute("data-fullscreen", fullscreen());
@@ -76,7 +86,9 @@ export function bindWindow(root: HTMLElement): void {
         window.removeEventListener("mousedown", down);
         window.removeEventListener("focus", active);
         window.removeEventListener("blur", active);
-        window.removeEventListener("focusin", typing);
-        window.removeEventListener("focusout", typing);
+        window.removeEventListener("focusin", moved);
+        window.removeEventListener("focusout", moved);
+        window.removeEventListener("keyup", check, true);
+        window.removeEventListener("pointerup", check, true);
     });
 }

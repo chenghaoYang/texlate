@@ -45,8 +45,8 @@ describe("把一篇论文交给翻译页", () => {
         const e = await paste("https://arxiv.org/abs/2501.12948");
         expect(e.defaultPrevented).toBe(true);
         expect(title()).toBe(R1.title);
-        expect(words()).toContain("arXiv:2501.12948 · 2025 年 1 月 · 22 页");
-        expect(words()).toContain("Daya Guo 等 3 人");
+        expect(words()).toContain("arXiv:2501.12948 · 2025年1月 · 22页");
+        expect(words()).toContain("Daya Guo等3人");
         expect(server.translate).not.toHaveBeenCalled();
         // 焦点已经在主按钮上，回车就能开始
         expect(text(document.activeElement)).toBe("开始翻译");
@@ -102,12 +102,12 @@ describe("把一篇论文交给翻译页", () => {
         expect(route()).toEqual({ page: "home" });
         expect(title()).toBe(R1.title);
         expect(sheet()).toContain(R1.title);
-        expect(words()).toContain(`arXiv:${id} · 2025 年 1 月`);
-        expect(words()).toContain("Daya Guo 等 3 人");
+        expect(words()).toContain(`arXiv:${id} · 2025年1月`);
+        expect(words()).toContain("Daya Guo等3人");
         expect(words()).not.toContain("正在 arXiv 上认");
         answer();
         await settle();
-        expect(words()).toContain("22 页");
+        expect(words()).toContain("22页");
         expect(server.translate).not.toHaveBeenCalled();
     });
 
@@ -124,7 +124,7 @@ describe("把一篇论文交给翻译页", () => {
     it("拖进来的浏览器链接也算；不是 arXiv 的说明该怎么办", async () => {
         await openTranslate({ arxiv: { "2501.12948": R1 } });
         await dropIn("https://example.com/paper.html");
-        expect(words()).toContain("只认得 arXiv 的链接");
+        expect(words()).toContain("只认得arXiv的链接");
         await dropIn("https://arxiv.org/abs/2501.12948");
         expect(title()).toBe(R1.title);
     });
@@ -155,7 +155,7 @@ describe("开始以后", () => {
             progress: 41,
             counters: { done: 30, total: 84 },
         });
-        expect(words()).toContain("已译 30 / 84 段");
+        expect(words()).toContain("已译30 / 84段");
         expect(words()).toContain("41%");
     });
 
@@ -176,7 +176,7 @@ describe("开始以后", () => {
 
         await comeBack();
         expect(phase()).toBe("running");
-        expect(words()).toContain("已译 30 / 84 段");
+        expect(words()).toContain("已译30 / 84段");
         expect(pages()).toBe("3 / 3");
         await choose("跟着进度");
         expect(pages()).toBe("2 / 3");
@@ -204,7 +204,7 @@ describe("开始以后", () => {
             error: { code: "no_latex_source", message: "x" } as never,
         });
         expect(phase()).toBe("trouble");
-        expect(words()).toContain("作者没有在 arXiv 提供 LaTeX 源码");
+        expect(words()).toContain("作者没有在arXiv提供LaTeX源码");
         expect(text(document.activeElement)).toBe("改用网页版翻译");
     });
 
@@ -284,7 +284,7 @@ describe("已经有译本的论文", () => {
         });
         await paste("https://arxiv.org/abs/2501.12948");
         expect(phase()).toBe("running");
-        expect(words()).toContain("已译 50 / 80 段");
+        expect(words()).toContain("已译50 / 80段");
         expect(server.translate).not.toHaveBeenCalled();
     });
 
@@ -476,7 +476,7 @@ describe("访达里拖来的单个文件", () => {
         // 还没有进度时不编一个数字
         expect(words()).toContain("正在提交…");
         report(30, 120);
-        expect(words()).toContain("正在上传 25%");
+        expect(words()).toContain("正在上传25%");
         report(120, 120);
         expect(words()).toContain("已上传，正在处理…");
         done();

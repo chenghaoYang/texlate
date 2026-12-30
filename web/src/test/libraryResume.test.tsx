@@ -2,6 +2,7 @@
 // 论文库里没有译成的论文怎么接着译：封面下的说明、右键菜单、简介，以及几篇一起选中时。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type TaskSnapshot } from "../api/client";
+import { settingRoute } from "../settings/items";
 import { settingsStore } from "../stores/settings";
 import {
     $$,
@@ -60,7 +61,7 @@ describe("贴进来时还没有模型的论文", () => {
         rightClick("a");
         expect(menu()).not.toContain("接着翻译");
         await choose("去设置填写密钥", $$(".ui-menu")[0]);
-        expect(here()).toEqual({ page: "settings" });
+        expect(here()).toEqual(settingRoute("services"));
     });
 
     it("配好之后直接接着译，不必再去设置", async () => {
@@ -119,7 +120,7 @@ describe("选中几篇一起接着译", () => {
         const sent = resumable(rows);
         await selectAll();
         expect(bar()).toEqual(["接着翻译", "移到分组"]);
-        expect(await everything()).toContain("接着翻译 3 篇");
+        expect(await everything()).toContain("接着翻译3篇");
         await choose("接着翻译", $$(".lib-bar")[0]);
         await flush();
         expect(sent()).toEqual(["a", "b", "c"]);
@@ -131,8 +132,8 @@ describe("选中几篇一起接着译", () => {
         });
         const sent = resumable(rows);
         await selectAll();
-        expect(await everything()).toContain("接着翻译其中 2 篇");
-        await choose("接着翻译其中 2 篇", $$(".ui-menu")[0]);
+        expect(await everything()).toContain("接着翻译其中2篇");
+        await choose("接着翻译其中2篇", $$(".ui-menu")[0]);
         await flush();
         expect(sent()).toEqual(["a", "c"]);
     });
@@ -145,14 +146,14 @@ describe("选中几篇一起接着译", () => {
         await selectAll();
         expect(bar()[0]).toBe("去设置填写密钥");
         await choose("去设置填写密钥", $$(".lib-bar")[0]);
-        expect(here()).toEqual({ page: "settings" });
+        expect(here()).toEqual(settingRoute("services"));
     });
 
     it("都能读、只是有几段没译成时，操作条照旧，放在「更多」里", async () => {
         await openLibrary({ tasks: { a: { status: "partial" }, b: {} } });
         await selectAll();
         expect(bar()).toEqual(["移到分组", "稍后读", "对比", "提问"]);
-        expect(await everything()).toContain("接着翻译其中 1 篇");
+        expect(await everything()).toContain("接着翻译其中1篇");
     });
 
     it("正在翻译的几篇能一起停下", async () => {
@@ -161,8 +162,8 @@ describe("选中几篇一起接着译", () => {
             tasks: { a: { status: "translating" }, b: { status: "queued" } },
         });
         await selectAll();
-        expect(await everything()).toContain("停止翻译 2 篇");
-        await choose("停止翻译 2 篇", $$(".ui-menu")[0]);
+        expect(await everything()).toContain("停止翻译2篇");
+        await choose("停止翻译2篇", $$(".ui-menu")[0]);
         await flush();
         expect(cancel).toHaveBeenCalledTimes(2);
     });

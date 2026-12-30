@@ -1,11 +1,21 @@
 // 菜单 —— 右键菜单与下拉菜单的唯一入口。Mac 应用里弹系统菜单，
 // 浏览器里弹同样内容的网页菜单，调用方不必区分。
 
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import {
+    createEffect,
+    createSignal,
+    For,
+    on,
+    onCleanup,
+    onMount,
+    Show,
+} from "solid-js";
 import { menuRoving } from "../components/menuNav";
 import Icon, { type IconName } from "../components/Icon";
-import { keysText } from "./keys";
+import { spaced } from "../text/typeset";
+import { keysText, liveKeys } from "./keys";
+import { topLayer } from "./modal";
+import Raised from "./Raised";
 
 export interface MenuItem {
     label: string;
@@ -29,8 +39,8 @@ interface Shown {
     y: number;
     /** 往下放不开时，菜单的底边落在这里 */
     foot: number;
-    /** 挂在哪里。对话框开着时它外面的都按不动，从里面弹的菜单也挂在里面 */
-    layer: Element;
+    /** 从键盘打开的，一开始就停在第一项 */
+    byKeys: boolean;
     back: HTMLElement | null;
 }
 
@@ -56,9 +66,9 @@ function native(at: Shown): Promise<number | null> | undefined {
     let index = 0;
     const plain = (item: MenuItem) => ({
         id: index++,
-        label: item.label,
+        label: spaced(item.label),
         icon: item.icon ?? "",
-        keys: item.keys ?? "",
+        keys: liveKeys(item.keys) ?? "",
         checked: !!item.checked,
         disabled: !!item.disabled,
         hue: item.hue,
@@ -70,7 +80,10 @@ function native(at: Shown): Promise<number | null> | undefined {
             entry === "-"
                 ? null
                 : "group" in entry
-                  ? { group: entry.group, items: entry.items.map(plain) }
+                  ? {
+                        group: spaced(entry.group),
+                        items: entry.items.map(plain),
+                    }
                   : plain(entry),
         ),
     });
@@ -92,12 +105,10 @@ export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
         at instanceof Element
             ? beside(at.getBoundingClientRect())
             : { x: at.clientX, y: at.clientY, foot: at.clientY };
-    const from = at instanceof Element ? at : at.target;
-    const dialog = from instanceof Element && from.closest("dialog[open]");
     const next: Shown = {
         entries,
         ...point,
-        layer: dialog || document.body,
+        byKeys: at instanceof Element && at.matches(":focus-visible"),
         back: document.activeElement as HTMLElement | null,
     };
     const picked = native(next);
@@ -171,7 +182,7 @@ function Row(props: { item: MenuItem; close: () => void }) {
                 />
             </Show>
             <span>{props.item.label}</span>
-            <Show when={props.item.keys}>
+            <Show when={liveKeys(props.item.keys)}>
                 {(keys) => <kbd>{keysText(keys())}</kbd>}
             </Show>
         </button>
@@ -184,7 +195,10 @@ function Menu(props: { menu: Shown }) {
         setShown(undefined);
         props.menu.back?.focus?.({ preventScroll: true });
     };
+    // 开着时又打开或关掉了对话框，菜单已经不属于眼前这一层
+    createEffect(on(topLayer, close, { defer: true }));
     onMount(() => {
+        // jsdom 没有 popover
         panel.showPopover?.();
         const width = panel.offsetWidth;
         const height = panel.offsetHeight;
@@ -195,9 +209,15 @@ function Menu(props: { menu: Shown }) {
                 : props.menu.y;
         panel.style.left = `${Math.max(8, x)}px`;
         panel.style.top = `${y}px`;
-        panel.focus({ preventScroll: true });
+        const first = props.menu.byKeys
+            ? panel.querySelector<HTMLElement>("button:enabled")
+            : null;
+        (first ?? panel).focus({ preventScroll: true });
         const away = (e: Event) => {
-            if (!panel.contains(e.target as Node)) close();
+            if (panel.contains(e.target as Node)) return;
+            // 点在对话框外面的暗处，这一下只收菜单
+            if (e.target instanceof HTMLDialogElement) e.stopPropagation();
+            close();
         };
         window.addEventListener("pointerdown", away, true);
         window.addEventListener("scroll", away, true);
@@ -220,11 +240,10 @@ function Menu(props: { menu: Shown }) {
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === "Escape") {
-                    // 只收菜单，不连着底下的对话框一起关掉
-                    e.preventDefault();
-                    close();
-                } else menuRoving(e, close);
+                if (e.key !== "Escape") return menuRoving(e, close);
+                // 只收菜单，底下的对话框不跟着关
+                e.preventDefault();
+                close();
             }}
         >
             <For each={props.menu.entries}>
@@ -252,9 +271,9 @@ export function MenuHost() {
     return (
         <Show when={shown()} keyed>
             {(menu) => (
-                <Portal mount={menu.layer}>
+                <Raised>
                     <Menu menu={menu} />
-                </Portal>
+                </Raised>
             )}
         </Show>
     );

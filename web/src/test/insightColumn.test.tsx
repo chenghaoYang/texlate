@@ -27,6 +27,7 @@ import { s } from "../insight/strings";
 import { resetRouterForTest, route } from "../router";
 import { settingsStore } from "../stores/settings";
 import { commandSets } from "../ui/commands";
+import { unlisted } from "./_keys";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
@@ -132,6 +133,7 @@ describe("开合", () => {
                 .flatMap(({ commands }) => commands)
                 .find(({ id }) => id === "insight.column")!;
         expect(command().label).toBe(s.closeColumn);
+        expect(unlisted("reader")).toEqual([]);
         command().run();
         expect(columnOpen()).toBe(false);
         expect(document.querySelector(".insight-column")).toBeNull();

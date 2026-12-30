@@ -51,11 +51,11 @@ it("密钥填错时，输入框和填的字都留着，并说明原因；改对�
         document.body,
     );
     await choose("翻译全部");
-    await choose("翻译 1 篇");
+    await choose("翻译1篇");
     expect($$("[role=alert]")).toHaveLength(0);
 
     await type(KEY, "wrong");
-    await choose("用此 Key 继续");
+    await choose("用此Key继续");
     await vi.waitFor(() =>
         expect(text($$("[role=alert]")[0])).toContain("没有通过"),
     );
@@ -63,7 +63,7 @@ it("密钥填错时，输入框和填的字都留着，并说明原因；改对�
 
     await type(KEY, "right");
     expect($$("[role=alert]")).toHaveLength(0);
-    await choose("用此 Key 继续");
+    await choose("用此Key继续");
     await vi.waitFor(() => expect(field()).toBeUndefined());
     expect(tried).toEqual([undefined, "wrong", "right"]);
 });

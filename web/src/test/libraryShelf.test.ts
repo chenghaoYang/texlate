@@ -83,7 +83,7 @@ it("提示写明是哪一篇、移到了哪里", async () => {
     await moveTo(["a"], "g2");
     expect(lastToast()).toBe("《图像优先视频编码》移到「强化学习」");
     await moveTo(["a", "b"], null);
-    expect(lastToast()).toBe("2 篇移出分组");
+    expect(lastToast()).toBe("2篇移出分组");
 });
 
 it("删除分组后撤销，颜色、顺序和里面的论文都回来", async () => {

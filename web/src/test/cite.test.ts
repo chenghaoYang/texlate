@@ -131,10 +131,10 @@ describe("复制", () => {
         expect(text).toContain("@misc{lovelace2024engines,");
         expect(text).not.toContain("2405.10002");
         expect(notes()).toEqual([
-            "ok 已复制 2 篇的 BibTeX 引用，另外 1 篇没有查到作者",
+            "ok 已复制2篇的BibTeX引用，另外1篇没有查到作者",
         ]);
         await copyCitations(["2405.10001"]);
-        expect(notes().at(-1)).toBe("ok 已复制 BibTeX 引用");
+        expect(notes().at(-1)).toBe("ok 已复制BibTeX引用");
     });
 
     it("一篇都没有查到时，剪贴板里原来的内容不动", async () => {
@@ -142,7 +142,7 @@ describe("复制", () => {
         await copyCitations(["2405.20001"]);
         expect(written).not.toHaveBeenCalled();
         expect(notes()).toEqual([
-            "err 没有从 arXiv 查到作者和年份，过一会儿再试",
+            "err 没有从arXiv查到作者和年份，过一会儿再试",
         ]);
     });
 
@@ -156,7 +156,7 @@ describe("复制", () => {
         await vi.advanceTimersByTimeAsync(900);
         expect(notes()).toEqual([]);
         await vi.advanceTimersByTimeAsync(200);
-        expect(notes()).toEqual(["wait 正在向 arXiv 查作者和年份…"]);
+        expect(notes()).toEqual(["wait 正在向arXiv查作者和年份…"]);
         toast.act(toast.toasts()[0].id);
         answer({ papers: { "2405.30001": paper("2405.30001") } });
         await copying;
@@ -184,6 +184,6 @@ describe("复制", () => {
         await copying;
         const blob = await items[0]["text/plain"];
         expect(blob.type).toBe("text/plain");
-        expect(notes()).toEqual(["ok 已复制 BibTeX 引用"]);
+        expect(notes()).toEqual(["ok 已复制BibTeX引用"]);
     });
 });

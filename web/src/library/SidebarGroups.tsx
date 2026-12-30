@@ -68,7 +68,7 @@ export default function SidebarGroups() {
                 id: "library.newGroup",
                 label: s.newGroupMenu,
                 icon: "folderPlus",
-                menu: "file",
+                menu: "new",
                 aliases: ["group", "folder", "分类"],
                 disabled: !shelf.loaded,
                 run: () => draftGroup(),

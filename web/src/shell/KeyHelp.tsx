@@ -4,7 +4,6 @@ import {
     createEffect,
     createMemo,
     createSignal,
-    For,
     on,
     onMount,
     Show,
@@ -15,45 +14,16 @@ import Icon from "../components/Icon";
 import { navSeq } from "../router";
 import { commandSets, palette } from "../ui/commands";
 import { Switch } from "../ui/controls";
-import { composing, isSingle, keysText, singleKeys } from "../ui/keys";
+import { composing, singleKeys } from "../ui/keys";
 import { holdModal } from "../ui/modal";
 import { closeKeyHelp, keyHelpShown } from "./helpState";
-import { findKeys, keyGroups, type KeyGroup } from "./keyTable";
+import KeyList from "./KeyList";
+import { findKeys, keyGroups } from "./keyTable";
 import { sh } from "./strings";
 import "../styles/key-help.css";
 
 /** 上下键每按一次滚过的距离，约两行 */
 const STEP = 56;
-
-/** 开关关掉以后，这种按法就按不出来了 */
-const off = (keys: string): boolean =>
-    singleKeys.get() === "off" && isSingle(keys);
-
-function Group(props: KeyGroup) {
-    return (
-        <section>
-            <h3>{props.title}</h3>
-            <dl>
-                <For each={props.rows}>
-                    {(row) => (
-                        <div classList={{ off: row.keys.every(off) }}>
-                            <dt>{row.label}</dt>
-                            <dd>
-                                <For each={row.keys}>
-                                    {(keys) => (
-                                        <kbd classList={{ off: off(keys) }}>
-                                            {keysText(keys)}
-                                        </kbd>
-                                    )}
-                                </For>
-                            </dd>
-                        </div>
-                    )}
-                </For>
-            </dl>
-        </section>
-    );
-}
 
 function Panel() {
     let dialog!: HTMLDialogElement;
@@ -126,11 +96,7 @@ function Panel() {
                         when={groups().length}
                         fallback={<p>{sh.keys.none}</p>}
                     >
-                        <div class="key-help-columns">
-                            <For each={groups()}>
-                                {(group) => <Group {...group} />}
-                            </For>
-                        </div>
+                        <KeyList groups={groups()} />
                     </Show>
                 </div>
                 <footer>

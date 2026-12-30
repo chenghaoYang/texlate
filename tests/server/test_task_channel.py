@@ -100,6 +100,24 @@ def test_missing_channel_key_requires_original_channel(client: TestClient) -> No
     assert client.app.state.runner.secrets[tid].api_key == SELECTED["api_key"]
 
 
+def test_nearby_service_translates_without_a_key(client: TestClient) -> None:
+    """本机服务没有填密钥：指定它或设为默认都照常排队，重启后也接得上。"""
+    runner = client.app.state.runner
+    _configure(
+        client,
+        preset="custom",
+        base_url="http://127.0.0.1:11434/v1",
+        protocol="openai",
+        api_key="",
+    )
+    tid = mk_api_task(client, ARXIV, **REQUEST)
+    assert get_row(client, tid)["status"] == "queued"
+    assert runner.pinned_secrets(get_row(client, tid)) is not None
+    runner.channels_store.update_route({"channel_id": "second", "model": "backup"})
+    default = mk_api_task(client, ARXIV)
+    assert get_row(client, default)["status"] == "queued"
+
+
 def test_local_agent_default_stays_pinned_after_route_change(
     client: TestClient,
 ) -> None:

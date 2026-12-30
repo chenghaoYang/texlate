@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { api, errText, type AgentName, type AgentTrial } from "../api/client";
 import { pick } from "../i18n/pick";
 import { hrefOf } from "../router";
+import { settingRoute } from "../settings/items";
 import { settingsStore } from "./settings";
 import { toast } from "./toastStore";
 
@@ -21,7 +22,7 @@ const s = pick(
 
 /** 两种语言写法相同 */
 const NAMES: Record<AgentName, string> = {
-    claude: "Claude",
+    claude: "Claude Code",
     codex: "Codex",
     agy: "Antigravity",
     zcode: "ZCode",
@@ -83,7 +84,7 @@ export async function switchAssistant(
         key: "assistant",
         action: {
             label: s.settings,
-            href: hrefOf({ page: "settings", section: "general" }),
+            href: hrefOf(settingRoute("assistant")),
         },
     });
     retry();

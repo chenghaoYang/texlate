@@ -151,3 +151,17 @@ class TestCooldownsTruncationGuard:
             > 0
         )
         assert cd.is_cooled("ch_429", "m-rate")
+
+    def test_lift_clears_the_channel_and_only_the_given_model(self) -> None:
+        cd = Cooldowns()
+        for wire in ("", "m-good", "m-bad"):
+            cd.mark("ch1", wire, 300.0)
+        cd.mark("ch2", "", 300.0)
+
+        cd.lift("ch1", "m-good")
+        assert not cd.is_cooled("ch1", "m-good")
+        assert cd.is_cooled("ch1", "m-bad")
+
+        cd.lift("ch1")
+        assert not cd.is_cooled("ch1", "m-bad")
+        assert cd.is_cooled("ch2", "")

@@ -5,7 +5,6 @@ import {
     createSignal,
     For,
     on,
-    onCleanup,
     onMount,
     Show,
     type JSX,
@@ -15,6 +14,7 @@ import type { PaperFigure } from "../api/client";
 import Icon from "../components/Icon";
 import { flyFrom, play, SMOOTH } from "../motion/spring";
 import { takeAfter } from "../ui/figures";
+import { holdModal } from "../ui/modal";
 import { s } from "./strings";
 
 type Images = PaperFigure["images"];
@@ -65,8 +65,8 @@ function Stage(props: ViewerProps & { at: number }) {
             was.scale === 1 ? was : { ...was, x: was.x + dx, y: was.y + dy },
         );
 
+    holdModal(() => dialog);
     onMount(() => {
-        dialog.showModal?.();
         play(dialog, [{ opacity: 0 }, { opacity: 1 }], {
             duration: 160,
             easing: "ease-out",
@@ -87,7 +87,6 @@ function Stage(props: ViewerProps & { at: number }) {
         };
         dialog.addEventListener("gesturestart", start);
         dialog.addEventListener("gesturechange", change);
-        onCleanup(() => dialog.close?.());
     });
     createEffect(
         on(

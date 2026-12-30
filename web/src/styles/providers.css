@@ -1,0 +1,348 @@
+/* 翻译模型与模型服务。行的画法用设置页的 .set-*，这里只补这一处特有的 */
+
+/* ---------- 清单：每个服务一行小标题，下面是它的模型 ---------- */
+
+.mod-head {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    min-height: 34px;
+}
+.mod-provider:not(:first-child) .mod-head {
+    margin-top: var(--gap-3);
+}
+.mod-head h3 {
+    margin: 0;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.mod-head > span {
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.mod-head .ui-icon {
+    /* 静止时看不见底色，让三个点与下面按钮的右缘对齐 */
+    margin: 0 -6px 0 auto;
+    color: var(--ink-2);
+}
+.mod-last {
+    min-width: 84px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.mod-last b {
+    display: block;
+    color: var(--ink);
+    font: 500 var(--text-body) var(--font-ui);
+}
+.mod-last b svg {
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: -1.5px;
+}
+.mod-add {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+}
+
+/* ---------- 编辑一个服务 ---------- */
+
+.prov {
+    width: 580px;
+    overflow: hidden;
+}
+.prov form {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: calc(100dvh - 40px);
+}
+.prov h2 {
+    margin: 0;
+    padding: 20px 24px 10px;
+    font: 600 var(--text-headline) var(--font-title);
+}
+.prov-body {
+    padding: 0 24px 20px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+.prov .tx-dialog-foot {
+    padding: 12px 24px 14px;
+    border-top: 1px solid var(--hairline);
+}
+.prov .tx-dialog-foot p {
+    flex: 1;
+    margin: 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.prov .tx-dialog-foot .alert {
+    color: var(--danger);
+}
+
+.prov-field {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--gap-4);
+    min-height: 44px;
+    padding: 7px 0;
+    border-top: 1px solid var(--hairline);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.prov-body > .set-row:first-child {
+    border-top: 0;
+}
+.prov-field > div {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--gap-2);
+    min-width: 0;
+}
+:is(.prov-field input, .prov-number) {
+    min-width: 0;
+    height: var(--control);
+    padding: 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-overflow: ellipsis;
+}
+:is(.prov-field input, .prov-number)::placeholder {
+    color: var(--ink-3);
+}
+:is(.prov-field input, .prov-number):focus {
+    background: var(--panel);
+    outline: var(--ring);
+}
+.prov-field input {
+    flex: 1;
+}
+.prov-number {
+    width: 72px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.prov-field > small {
+    grid-column: 2;
+    margin-top: 5px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.prov-link {
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--accent-text);
+    font: 500 var(--text-note) var(--font-ui);
+    text-decoration: none;
+    cursor: default;
+}
+button.prov-link {
+    margin-left: 6px;
+}
+.prov-link:hover {
+    text-decoration: underline;
+}
+
+/* ---------- 一个服务里的模型 ---------- */
+
+.prov-models {
+    margin-top: var(--gap-4);
+}
+.prov-models > header {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    padding-bottom: 8px;
+}
+.prov-models h3 {
+    margin: 0;
+    font: 600 var(--text-body) var(--font-ui);
+}
+.prov-models output {
+    margin-right: auto;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.prov-models > header .ui-icon {
+    margin-right: -6px;
+    color: var(--ink-2);
+}
+.prov-models ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.prov-models > ul > li {
+    border-top: 1px solid var(--hairline);
+}
+.prov-models > .set-note {
+    margin: 0 0 10px;
+}
+.prov-model {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    min-height: 46px;
+}
+.prov-open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: default;
+}
+.prov-open svg {
+    color: var(--ink-3);
+    transition: rotate var(--spring-quick);
+}
+.prov-open[aria-expanded="true"] svg {
+    rotate: 90deg;
+}
+.prov-open small {
+    display: block;
+    margin-top: 1px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.prov-model .ui-switch {
+    min-height: 0;
+}
+.prov-details {
+    padding: 0 0 14px 19px;
+}
+.prov-details :is(.prov-field, .set-row) {
+    min-height: 40px;
+    padding: 5px 0;
+}
+.prov-said,
+.prov-past {
+    margin: 0;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--hairline);
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.prov-said ~ .prov-past {
+    border-top: 0;
+}
+.prov-said q {
+    display: block;
+    margin: 2px 0 0;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    quotes: none;
+    -webkit-user-select: text;
+    user-select: text;
+}
+.prov-moves {
+    display: flex;
+    gap: var(--gap-2);
+    margin: 0;
+    padding-top: 12px;
+}
+.prov-moves .danger {
+    margin-left: auto;
+    color: var(--danger);
+}
+
+/* 服务给出的清单 */
+.prov-listing {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--fill-4);
+}
+.prov-listing p {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.prov-listing .set-find {
+    width: 100%;
+    margin-bottom: 6px;
+}
+.prov-listing ul {
+    max-height: 236px;
+    margin: 0 -6px;
+    overflow: hidden auto;
+}
+.prov-listing li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+    min-height: 32px;
+    padding: 2px 6px;
+    font: 400 var(--text-body) var(--font-ui);
+    overflow-wrap: anywhere;
+}
+.prov-listing [aria-disabled="true"] {
+    background: none;
+    color: var(--ink-3);
+    scale: none;
+}
+.prov-listing ul + p {
+    margin-top: 6px;
+}
+
+/* 不常用的几项 */
+.prov-more {
+    margin-top: var(--gap-3);
+    border-top: 1px solid var(--hairline);
+}
+.prov-more summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    border-radius: 6px;
+    font: 600 var(--text-body) var(--font-ui);
+    list-style: none;
+    cursor: default;
+}
+.prov-more summary::-webkit-details-marker {
+    display: none;
+}
+.prov-more summary svg {
+    color: var(--ink-3);
+    transition: rotate var(--spring-quick);
+}
+.prov-more[open] summary svg {
+    rotate: 90deg;
+}
+.prov-more .set-row {
+    margin-left: 19px;
+}
+
+@media (max-width: 560px) {
+    .prov-field {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 5px;
+    }
+    .prov-field > small {
+        grid-column: 1;
+    }
+}

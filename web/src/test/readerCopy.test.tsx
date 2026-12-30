@@ -153,7 +153,7 @@ describe("重排里选中文字", () => {
         const passages = written[0].split("\n\n");
         expect(passages.slice(0, 2)).toEqual(["Next one.", "下一段。"]);
         expect(passages.slice(-2)).toEqual(["MARS is fast.", "MARS 很快。"]);
-        await choose("复制 LaTeX", $$(".floatbar")[0]);
+        await choose("复制LaTeX", $$(".floatbar")[0]);
         await copied(2);
         expect(mocks.taskLatex).toHaveBeenCalledWith(TID, {
             seqs: [1, 0, 2],

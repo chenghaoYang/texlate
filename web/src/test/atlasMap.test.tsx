@@ -396,7 +396,7 @@ it("只有一两篇时，打开就是全貌：不能再缩小，顶栏写着有�
             document.querySelectorAll<HTMLButtonElement>(".atlas-zoom button");
         expect(smaller.disabled).toBe(true);
         expect(document.querySelector(".atlas-title p")!.textContent).toBe(
-            `${count} 篇论文，1 个方向`,
+            `${count}篇论文，1个方向`,
         );
         expect(written()).toContain(chart.isles[0].label);
         unmountLast();
@@ -533,7 +533,7 @@ describe("时间刻度", () => {
         await press("2");
         const { month } = chart.papers[0];
         const names = ticks();
-        expect(names.at(-1)).toBe(`${(month! % 12) + 1} 月`);
+        expect(names.at(-1)).toBe(`${(month! % 12) + 1}月`);
         expect(names.length).toBeGreaterThan(3);
     });
 });

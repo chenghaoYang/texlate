@@ -5,6 +5,12 @@ import { createSignal } from "solid-js";
 import type { PaperCard } from "../api/client";
 import { navigate, route } from "../router";
 
+/** 正拖在窗口上的文件：一共几个，能翻译的几个。松手之前网页看不到，只有 Mac 应用会说 */
+export const [dragged, setDragged] = createSignal<{
+    files: number;
+    usable: number;
+}>();
+
 const toHome = (): void => {
     if (route().page !== "home") navigate({ page: "home" });
 };

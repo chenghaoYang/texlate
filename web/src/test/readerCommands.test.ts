@@ -5,13 +5,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
 import { readerActions, type Chrome } from "../reader/chrome/actions";
 import type { PdfTools } from "../reader/chrome/pdfTools";
+import { COMMANDS } from "../reader/cmd/hints";
 import { providePageCommands } from "../reader/cmd/pageCommands";
 import { zoomStep } from "../reader/logic/paneUtils";
 import type { CommandBus } from "../reader/state/commandBus";
 import type { NavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
 import type { Mode } from "../reader/state/views";
+import { resetRouterForTest } from "../router";
+import { PAGE_KEYS } from "../shell/pageKeys";
+import { provideReadingPaper } from "../shell/reading";
+import { taskStore } from "../stores/tasks";
 import { bindCommandKeys, commandSets } from "../ui/commands";
+import { unbound, unlisted } from "./_keys";
+import { snap } from "./fakes";
 
 const press = (init: KeyboardEventInit, target: Element = document.body) =>
     target.dispatchEvent(
@@ -106,6 +113,28 @@ describe("阅读页的命令", () => {
         expect(named("reader-translated")?.checked).toBe(true);
         press({ key: "4" });
         expect(page.mode()).toBe("reading");
+    });
+
+    it("能按的键都列在设置里", () => {
+        open();
+        expect(unlisted("reader")).toEqual([]);
+        expect(unbound(COMMANDS)).toEqual([]);
+    });
+
+    it("对正在读的这篇论文能按的键也列在设置里", () => {
+        taskStore.upsert(snap("t1", { arxiv_id: "2601.00001" }));
+        location.hash = "#/reader/t1";
+        resetRouterForTest();
+        stop = createRoot((dispose) => {
+            provideReadingPaper();
+            return dispose;
+        });
+        const paper = PAGE_KEYS.reader.commands.slice(COMMANDS.length + 1);
+        expect(paper.flatMap((row) => row.keys)).toEqual(["E", "G", "⇧⌘C"]);
+        expect(unlisted("reader")).toEqual([]);
+        expect(unbound(paper)).toEqual([]);
+        location.hash = "";
+        resetRouterForTest();
     });
 
     it("没有内容的视图不出现，数字跟着往前补", () => {

@@ -3,6 +3,7 @@
 
 import { t as zh } from "./zh";
 import { t as en } from "./en";
+import { tidyCopy } from "./tidy";
 
 export type LangChoice = "auto" | "zh" | "en";
 export type Lang = "zh" | "en";
@@ -37,17 +38,22 @@ export const setLang = (choice: LangChoice) => {
     if (typeof location !== "undefined") location.reload();
 };
 
-// 形状以 zh.ts 为准——en.ts 键级 parity 由这里的赋值把守
-export const t: typeof zh = currentLang() === "zh" ? zh : en;
+const chinese = currentLang() === "zh";
 
-/** i18n 模板 {k} 插值——单源；各组件的本地 fmt 副本一律改从这里 import */
+// 形状以 zh.ts 为准——en.ts 键级 parity 由这里的赋值把守
+export const t: typeof zh = chinese ? tidyCopy(zh) : en;
+
+/** i18n 模板 {k} 插值——单源；各组件的本地 fmt 副本一律改从这里 import。
+    空格挨着花括号时上面那一遍认不出来，填好以后再整理一次 */
 export const fmt = (
     tpl: string,
     vars: Record<string, string | number>,
-): string =>
-    tpl.replace(/\{(\w+)\}/g, (m, k: string) =>
+): string => {
+    const text = tpl.replace(/\{(\w+)\}/g, (m, k: string) =>
         k in vars ? String(vars[k]) : m,
     );
+    return chinese ? tidyCopy(text) : text;
+};
 
 /** t-path 解析（"menu.sel.copy" → t.menu.sel.copy）；缺键/命中非串 → null。
     整合期未落地的 lane 键靠本件探测——缺席即 null 让调用方回落。 */

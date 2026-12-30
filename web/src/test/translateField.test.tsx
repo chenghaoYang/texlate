@@ -55,8 +55,8 @@ describe("按题目查", () => {
         await later(1);
         expect(server.search.mock.calls).toEqual([["attention"]]);
         expect(hits()).toEqual([
-            "Attention Residuals2025 年 1 月",
-            "Attention, Revisited2024 年 12 月",
+            "Attention Residuals2025年1月",
+            "Attention, Revisited2024年12月",
         ]);
     });
 
@@ -89,7 +89,7 @@ describe("按题目查", () => {
         expect(phase()).toBe("ready");
         // 清单里已经写着题目，不用等 arXiv 再说一遍
         expect(title()).toBe("Attention, Revisited");
-        expect(words()).toContain("arXiv:2412.14002 · 2024 年 12 月");
+        expect(words()).toContain("arXiv:2412.14002 · 2024年12月");
 
         vi.useRealTimers();
         await open({ hits: HITS });
@@ -141,7 +141,7 @@ describe("编号和链接", () => {
             arxiv: { "2501.14003": { title: "Known Paper", authors: ["A B"] } },
         });
         await write("2501.14003");
-        expect(hits()).toEqual(["arXiv:2501.14003正在 arXiv 上认这篇论文…"]);
+        expect(hits()).toEqual(["arXiv:2501.14003正在arXiv上认这篇论文…"]);
         await later(250);
         expect(hits()).toEqual(["Known PaperA B"]);
         await later(1000);
@@ -153,7 +153,7 @@ describe("编号和链接", () => {
         await write("2501.1400", 1000);
         expect(words()).not.toContain("没有这样的");
         press("Enter");
-        expect(words()).toContain("没有这样的 arXiv 编号，检查一下数字。");
+        expect(words()).toContain("没有这样的arXiv编号，检查一下数字。");
         await write("2501.14004");
         expect(words()).not.toContain("没有这样的");
         expect(server.search).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ describe("编号和链接", () => {
     it("别处的链接说明可以改用 PDF", async () => {
         const server = await open();
         await write("https://openreview.net/forum?id=abc", 1000);
-        expect(words()).toContain("只认得 arXiv 的链接");
+        expect(words()).toContain("只认得arXiv的链接");
         expect(server.search).not.toHaveBeenCalled();
     });
 });

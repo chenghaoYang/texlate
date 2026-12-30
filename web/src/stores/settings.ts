@@ -23,20 +23,29 @@ const [serverMode, setServerMode] = createSignal(false);
 /** 这台电脑上装了的助手；还没问到、或连的是远程服务时为空 */
 const [agents, setAgents] = createSignal<AgentName[]>();
 
-// ---- 渠道（channels.json UI 面；local 形态限定）----
-// server 形态整面 403：channelsOff 置位后 Settings 页隐藏整块。
+// ---- 模型服务（渠道）。连的是远程服务时读不到，channelsOff 为真，设置页不显示这一块 ----
 const [channels, setChannels] = createSignal<ChannelsView | null>(null);
 const [channelsOff, setChannelsOff] = createSignal(false);
 /** 上次在这里改动渠道的时刻（秒）；这次打开之后没有改过时是 0 */
 const [channelsEditedAt, setChannelsEditedAt] = createSignal(0);
-/** 改动渠道的回答就是新的渠道表 */
-const adopt = (view: ChannelsView): ChannelsView => {
+/** 各家服务商的样板，读到一次就一直用 */
+const [channelPresets, setChannelPresets] = createSignal<ChannelPreset[]>([]);
+
+let asked = 0;
+let shown = 0;
+/** 答复不一定按问的先后回来：已经有更新的清单时，晚到的旧清单不要。写入的答复总是最新的 */
+function adopt(view: ChannelsView, turn = ++asked): void {
+    if (turn < shown) return;
+    shown = turn;
     setChannels(view);
+}
+
+/** 写入的答复就是新的清单，同时记下是什么时候改的 */
+function edited(view: ChannelsView): ChannelsView {
+    adopt(view);
     setChannelsEditedAt(Date.now() / 1000);
     return view;
-};
-// 服务商预设目录——新建渠道预填面；拉过一次即驻留（静态目录）
-const [channelPresets, setChannelPresets] = createSignal<ChannelPreset[]>([]);
+}
 
 // ---- 划词浮条（sel-system FloatBar 总开关，默认开）----
 // localStorage "texlate-floatbar"：'0'/'off'/'false' → 关；缺省/其他 → 开。
@@ -179,10 +188,11 @@ export const settingsStore = {
         if (!loaded() || (service && service !== "ready")) await this.refresh();
     },
 
-    /** 渠道表拉取：403（server 形态）→ channelsOff 置位走隐藏，非 403 上抛 */
+    /** 重新读一遍清单。没有权限说明连的是远程服务，其他失败抛出原因 */
     async refreshChannels() {
+        const turn = ++asked;
         try {
-            setChannels(await api.getChannels());
+            adopt(await api.getChannels(), turn);
             setChannelsOff(false);
         } catch (e) {
             if (e instanceof ApiError && e.status === 403) {
@@ -195,42 +205,42 @@ export const settingsStore = {
         }
     },
 
-    /** 整表替换写——回包即新视图直接落 store；route 缺省承旧 */
+    /** 整张清单一起写；不给 route 就不改选着的模型 */
     async saveChannels(rows: ChannelWrite[], route?: ChannelRoute) {
-        return adopt(await api.putChannels(rows, route));
+        return edited(await api.putChannels(rows, route));
     },
 
-    /** 路由选择写（POST /channels/route）——渠道表不动，回包落 store */
+    /** 只改选着的模型，清单不动 */
     async setChannelRoute(route: ChannelRoute) {
-        return adopt(await api.setChannelRoute(route));
+        return edited(await api.setChannelRoute(route));
     },
 
-    /** 服务商预设目录——幂等懒拉（目录静态，失败留空不阻塞表单） */
+    /** 没有读到就留空，手工填写不受影响 */
     async refreshChannelPresets() {
         if (channelPresets().length) return;
         try {
             const r = await api.getChannelPresets();
             setChannelPresets(r.presets);
         } catch {
-            /* 预设拉取失败 → 面板回落纯手工表单 */
+            /* 同上 */
         }
     },
 
     /**
-     * 探针（渠道条目路：{id}——裸端点路是 exfil 闸内操作走 probeChannelBare）。
-     * ``models`` 给本地名子集 → 逐模型测（服务端 merge 语义，未探保留旧 verdict）。
+     * 用存着的设置试一个服务。models 只写要试的几个，其余保留上次的结果；
+     * 写成空数组就只问它有哪些模型。
      */
     async probeChannel(id: string, models?: string[]): Promise<ProbeReport> {
         const r = await api.probeChannel(
             models === undefined ? { id } : { id, models },
         );
         await this.refreshChannels().catch(() => {
-            /* last_probe 已钉回渠道；刷新失败由下次进入补齐 */
+            /* 结果已经由服务存下，下次打开就能看到 */
         });
         return r;
     },
 
-    /** 裸端点探测：草稿态按表单现值测（必须显式 api_key——exfil 闸），不钉渠道 */
+    /** 试还没有存的设置，结果不会存下。服务要求明说用哪个密钥 */
     async probeChannelBare(req: {
         base_url: string;
         api_key: string;

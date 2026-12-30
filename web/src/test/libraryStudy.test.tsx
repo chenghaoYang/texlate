@@ -45,7 +45,7 @@ describe("从论文库发起精读", () => {
         vi.spyOn(api, "getInsight").mockResolvedValue(nothing);
         await openLibrary({ tasks: { a: {} } });
         rightClick("a");
-        await choose("AI 精读");
+        await choose("AI精读");
         await flush();
         expect(start).toHaveBeenCalledWith("a", {
             action: "analyze",
@@ -65,17 +65,17 @@ describe("从论文库发起精读", () => {
         });
         press("a", { metaKey: true });
         rightClick("a");
-        await choose("为 2 篇做 AI 精读");
+        await choose("为2篇做AI精读");
         await flush();
         const [{ action, tasks }] = start.mock.calls[0]!;
         expect(action).toBe("analyze");
         expect([...tasks].sort()).toEqual(["a", "b"]);
-        expect(lastToast()).toBe("正在为 1 篇写精读，可以先去做别的");
+        expect(lastToast()).toBe("正在为1篇写精读，可以先去做别的");
     });
 
     it("网页版译本没有原文 PDF，不提供精读", async () => {
         await openLibrary({ tasks: { page: { kind: "arxiv_html" } } });
         rightClick("page");
-        expect(menu()).not.toContain("AI 精读");
+        expect(menu()).not.toContain("AI精读");
     });
 });

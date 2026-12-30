@@ -14,7 +14,6 @@ export const s = pick(
     {
         open: "打开",
         peek: "速览",
-        space: "空格",
         save: "稍后读",
         /** 地方小时的短写法 */
         saveBrief: "稍后读",
@@ -65,7 +64,6 @@ export const s = pick(
     {
         open: "Open",
         peek: "Quick Look",
-        space: "Space",
         save: "Save for Later",
         saveBrief: "Save",
         saved: "Saved",

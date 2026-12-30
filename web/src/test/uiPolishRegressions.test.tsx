@@ -2,9 +2,7 @@
 // Wave 3B P0/P1 回归测试：
 //   3. attachInspect setArmed(false) 清除 moveTimer/pend + 回调守卫 armed（消除松键卡死 .insp-hot / cursor）
 //   4. PopoverCard createEffect 追踪 props.rect 经 queueMicrotask 重测高度与 dataset.placement
-//   5. Dialog backdropDown 守卫（内容区拖拽选字松手落在遮罩不误关；遮罩起落正常关）
-//   6. ChannelDrawer exportModels 空列表不误报导出 1 个模型
-//   7. pdfDestIndex scanPage 原子提交（getTextContent 失败不留半提交重复 destSites）+ abort() 清缓存
+//   5. pdfDestIndex scanPage 原子提交（getTextContent 失败不留半提交重复 destSites）+ abort() 清缓存
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
@@ -12,9 +10,6 @@ import { render } from "solid-js/web";
 
 import { attachInspect, type InspectHandle } from "../reader/cmd/inspect";
 import { PopoverCard, type RectLike } from "../reader/cards/PopoverCard";
-import Dialog from "../components/Dialog";
-import ChannelDrawer from "../channels/ChannelDrawer";
-import { blankDraft } from "../channels/model";
 import { createPdfDestIndex } from "../reader/pdf/pdfDestIndex";
 import type { PdfDocLike } from "../reader/cite/citations";
 
@@ -158,93 +153,7 @@ describe("Wave 3B: PopoverCard 响应式追踪 props.rect 重测放置方向", (
     });
 });
 
-// ================================================================ 5: Dialog backdropDown
-
-describe("Wave 3B: Dialog 遮罩关闭防拖拽选字误关", () => {
-    it("在内容区按下指针后在遮罩释放（click 落 dialog）不关闭；起落均在遮罩才关闭", () => {
-        const onClose = vi.fn();
-        const dispose = render(
-            () => (
-                <Dialog open={true} onClose={onClose} ariaLabel="test-dlg">
-                    <div class="dlg-inner">selectable text</div>
-                </Dialog>
-            ),
-            document.body,
-        );
-
-        try {
-            const dlg = document.body.querySelector("dialog.tx-dialog")!;
-            const inner = dlg.querySelector(".dlg-inner")!;
-            expect(dlg).not.toBeNull();
-
-            // 模拟从内部拖拽选字到外部遮罩松手：pointerdown 落 inner，click 落 dialog
-            inner.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-            dlg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            expect(onClose).not.toHaveBeenCalled();
-
-            // 真正点击遮罩：pointerdown 与 click 均直接落 dialog
-            dlg.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-            dlg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            expect(onClose).toHaveBeenCalledTimes(1);
-        } finally {
-            dispose();
-        }
-    });
-});
-
-// ================================================================ 6: ChannelDrawer exportModels
-
-describe("Wave 3B: ChannelDrawer exportModels 空列表不误报导出 1 个模型", () => {
-    it("模型列表全为空白行时直接返回，不写剪贴板也不触发导出 1 条提示", () => {
-        const onMessage = vi.fn();
-        const writeText = vi.fn().mockResolvedValue(undefined);
-        Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: { writeText },
-        });
-        const draft = { ...blankDraft(), models: [] };
-
-        const dispose = render(
-            () => (
-                <ChannelDrawer
-                    draft={draft}
-                    channels={[]}
-                    presets={[]}
-                    busy={false}
-                    reportOf={() => null}
-                    onUpdate={vi.fn()}
-                    onSave={vi.fn()}
-                    onClose={vi.fn()}
-                    onMessage={onMessage}
-                />
-            ),
-            document.body,
-        );
-
-        try {
-            // 切到「模型」分节（第 3 个导航钮）
-            const navBtns =
-                document.body.querySelectorAll<HTMLButtonElement>(
-                    ".ch-nav-item",
-                );
-            navBtns[2]!.click();
-
-            // 点「导出」按钮
-            const exportBtn = [
-                ...document.body.querySelectorAll<HTMLButtonElement>("button"),
-            ].find((b) => /导出|Export/i.test(b.textContent ?? ""));
-            expect(exportBtn).toBeDefined();
-            exportBtn!.click();
-
-            expect(writeText).not.toHaveBeenCalled();
-            expect(onMessage).not.toHaveBeenCalled();
-        } finally {
-            dispose();
-        }
-    });
-});
-
-// ================================================================ 7: pdfDestIndex
+// ================================================================ 5: pdfDestIndex
 
 describe("Wave 3B: pdfDestIndex 原子 scanPage 与 abort 缓存清理", () => {
     it("getTextContent 抛错时不留半提交 destSites；重试成功只记录 1 份且 abort 后清缓存", async () => {

@@ -30,9 +30,9 @@ describe("翻译服务的状况", () => {
 
     it("缺了工具时写明哪类论文会受影响", async () => {
         await openTranslate({ health: without("xelatex", "hjfy-pdflatex") });
-        expect(notice()).toContain("arXiv 论文暂时译不成");
+        expect(notice()).toContain("arXiv论文暂时译不成");
         await openTranslate({ health: without("babeldoc") });
-        expect(notice()).toContain("暂时不能翻译 PDF 文件");
+        expect(notice()).toContain("暂时不能翻译PDF文件");
         expect($$(".home-notice a")[0].getAttribute("href")).toContain(
             "settings",
         );

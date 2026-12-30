@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createComponent } from "solid-js";
 import { render as renderSolid } from "solid-js/web";
+import { tidyCopy } from "../i18n/tidy";
 import {
     needsGap,
+    spaced,
     tidy,
     tidySpaces,
     titleClauses,
@@ -41,6 +43,37 @@ describe("tidySpaces", () => {
         );
         const long = "《Attention Is All You Need》";
         expect(tidySpaces(long)).toBe(long);
+    });
+
+    it("系统菜单里没有样式给间隙，再补成空格，已经有的不重复", () => {
+        expect(spaced("为2篇做AI精读")).toBe("为 2 篇做 AI 精读");
+        expect(spaced("提升 3.2%以上")).toBe("提升 3.2% 以上");
+        expect(spaced("Copy arXiv Link")).toBe("Copy arXiv Link");
+    });
+});
+
+describe("中文文案", () => {
+    it("写的时候打了空格，取用时都去掉，插值后的结果也一样", () => {
+        const s = tidyCopy({
+            one: "这台 Mac 上",
+            some: (n: number) => `约 ${n} 秒`,
+            deep: { list: ["第 1 页", "Aa"] },
+        });
+        expect(s.one).toBe("这台Mac上");
+        expect(s.some(3)).toBe("约3秒");
+        expect(s.deep.list).toEqual(["第1页", "Aa"]);
+    });
+
+    it("花括号里填好数字以后，两旁也不留空格；英文的照旧", async () => {
+        const wording = async (lang: string) => {
+            localStorage.setItem("texlate-lang", lang);
+            vi.resetModules();
+            const { fmt, t } = await import("../i18n");
+            return fmt(t.pane.addBookmark, { n: 3 });
+        };
+        onTestFinished(() => localStorage.removeItem("texlate-lang"));
+        expect(await wording("zh")).toBe("收藏第3页");
+        expect(await wording("en")).toBe("Bookmark page 3");
     });
 });
 

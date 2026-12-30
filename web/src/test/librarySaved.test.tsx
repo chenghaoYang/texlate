@@ -79,7 +79,7 @@ describe("在清单里", () => {
         await later();
         const note = (key: string) =>
             text(item(key).querySelector(".lib-cover-note > span"));
-        expect(note(video.key)).toBe("未收入 · 2026 年 11 月");
+        expect(note(video.key)).toBe("未收入 · 2026年11月");
         expect(note(agents.key)).toBe("未收入");
         expect(item(video.key).querySelector("img")).toBeNull();
         expect(item(video.key).getAttribute("aria-label")).toBe(
@@ -113,8 +113,8 @@ describe("在清单里", () => {
         sort.set("published");
         await flush();
         expect($$(".lib-section-head").map(text)).toEqual([
-            "2026 年 12 月1",
-            "2026 年 11 月1",
+            "2026年12月1",
+            "2026年11月1",
             "时间不详1",
         ]);
         sort.set("read");
@@ -205,9 +205,9 @@ describe("能做的事", () => {
         expect(picked()).toHaveLength(2);
         rightClick("mine");
         expect(menuGroups()).toEqual([
-            ["翻译未收入的 1 篇", "对比这 2 篇", "就这 2 篇提问"],
+            ["翻译未收入的1篇", "对比这2篇", "就这2篇提问"],
             ["移出稍后读"],
-            ["复制 2 个链接", "复制 2 篇的引用"],
+            ["复制2个链接", "复制2篇的引用"],
         ]);
     });
 
@@ -280,7 +280,7 @@ describe("能做的事", () => {
         press("Backspace", { metaKey: true });
         await flush();
         expect(saved()).toEqual(["task:mine"]);
-        expect(lastToast()).toBe("2 篇移出稍后读");
+        expect(lastToast()).toBe("2篇移出稍后读");
     });
 
     it("拖到分组上，说明要先翻译", async () => {

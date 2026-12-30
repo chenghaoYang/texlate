@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from texlate.channels.schema import (
+    KEYLESS,
     ChannelRecord,
     ModelEntry,
     RouteConfig,
@@ -29,6 +30,7 @@ from texlate.xlat.client import (
     LengthTruncatedError,
     RetryableHTTPError,
     env_key_for_url,
+    is_free_gateway_url,
 )
 from texlate.xlat.hymt import is_hymt
 
@@ -78,6 +80,13 @@ class Cooldowns:
             ch_until = self._until.get((channel_id, ""), 0.0)
             m_until = self._until.get((channel_id, wire), 0.0)
         return ch_until > now or m_until > now
+
+    def lift(self, channel_id: str, wire: str | None = None) -> None:
+        """立即解除冷却：给出 ``wire`` 时解除渠道级与这个模型的，否则整条渠道都解除。"""
+        with self._lock:
+            for key in list(self._until):
+                if key[0] == channel_id and (wire is None or key[1] in ("", wire)):
+                    del self._until[key]
 
     def clear(self) -> None:
         """清空全部冷却记录。"""
@@ -131,8 +140,9 @@ cooldowns = Cooldowns()
 def credential_for(channel: ChannelRecord) -> tuple[str, str]:
     """按三级优先级解析渠道凭据：内联 key > 绑定环境变量 > 服务商默认环境变量。
 
-    返回值 ``(api_key, source)`` 中 ``source`` 取值为
-    ``channel`` / ``env:<NAME>`` / ``provider_env`` / ``none``。
+    都没有而这个服务又不看密钥时，给一个占位的值。返回值 ``(api_key, source)`` 中
+    ``source`` 取值为 ``channel`` / ``env:<NAME>`` / ``provider_env`` / ``keyless`` /
+    ``none``。
     """
     if channel.api_key:
         return channel.api_key, "channel"
@@ -143,7 +153,23 @@ def credential_for(channel: ChannelRecord) -> tuple[str, str]:
     key = env_key_for_url(channel.base_url)
     if key:
         return key, "provider_env"
-    return "", "none"
+    return (KEYLESS, "keyless") if _takes_no_key(channel) else ("", "none")
+
+
+def _takes_no_key(channel: ChannelRecord) -> bool:
+    """空着密钥试过的看结果；还没试过时，本机与内网的服务多半不看，内建网关要看。"""
+    tried = channel.last_probe
+    if tried is not None and not tried.key_fp:
+        verdicts = {result.verdict for result in tried.models.values()}
+        if "usable" in verdicts:
+            return True
+        if "auth_failed" in {tried.stage1.verdict, *verdicts}:
+            return False
+    return (
+        channel.preset != "gateway"
+        and not channel.key_env
+        and is_free_gateway_url(channel.base_url)
+    )
 
 
 def _routed_bundle(ch: ChannelRecord, entry: ModelEntry) -> RoutedChannel:
@@ -179,7 +205,8 @@ def select_route(  # noqa: C901 -- 固定渠道、显式模型匹配与回退三
     """按优先级与冷却状态选择当前生效渠道与模型；无可用候选时返回 ``None``。
 
     选择规则：
-    1. 仅考虑已启用的渠道；若 ``route.channel_id != "auto"`` 则仅允许该渠道。
+    1. 仅考虑已启用的渠道；若 ``route.channel_id != "auto"`` 则仅允许该渠道，否则
+       先跳过没有密钥的（全都没有时照旧取第一个，由任务提示缺密钥）。
        本机 Agent 需指定渠道；指定模型不可用时，不切换到其它 CLI。
     2. 按 ``priority`` 降序遍历（同优先级保持原有顺序）。
     3. 第一轮：若 ``route.model`` 非空，优先命中配置了该本地名或线上名的启用模型。
@@ -199,6 +226,7 @@ def select_route(  # noqa: C901 -- 固定渠道、显式模型匹配与回退三
         )
     ]
     candidates.sort(key=lambda c: -c.priority)
+    candidates = [c for c in candidates if credential_for(c)[0]] or candidates
     want = route.model
 
     for ch in candidates:

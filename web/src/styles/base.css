@@ -212,15 +212,7 @@ button {
 }
 
 /* 素白色板全用无衬线，衬线标题只属于纸面系色板 */
-[data-palette="studio"]
-    :is(
-        .settings h1,
-        .settings h2,
-        .task-progress h1,
-        .tx-confirm-title,
-        .ch-box-title,
-        .ch-drawer-head h3
-    ) {
+[data-palette="studio"] .task-progress h1 {
     font-family: var(--font-ui);
 }
 
@@ -273,68 +265,6 @@ main.page {
     to {
         transform: rotate(360deg);
     }
-}
-
-/* ---------- 原生 <dialog> 壳（Dialog / ConfirmDialog 共用） ---------- */
-
-dialog.tx-dialog {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    max-width: none;
-    max-height: none;
-    overflow: visible;
-}
-
-dialog.tx-dialog::backdrop {
-    background: color-mix(in srgb, var(--ink) 35%, transparent);
-}
-
-dialog.tx-dialog.tx-dialog-modal {
-    margin: auto;
-}
-
-dialog.tx-dialog.tx-dialog-drawer {
-    margin: 0 0 0 auto;
-    height: 100dvh;
-    max-height: 100dvh;
-}
-
-.tx-confirm-box {
-    width: min(420px, calc(100vw - 48px));
-    padding: 20px 22px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    box-shadow: var(--shadow-modal);
-    font-size: 13px;
-}
-
-.tx-confirm-title {
-    margin: 0 0 8px;
-    font-family: var(--font-serif);
-    font-size: 16px;
-    font-weight: 600;
-}
-
-.tx-confirm-desc {
-    margin: 0;
-    line-height: 1.6;
-    color: var(--ink-2);
-}
-
-.tx-confirm-foot {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
-}
-
-.tx-confirm-foot .btn-primary,
-.tx-confirm-foot .btn-ghost {
-    min-height: var(--control);
-    padding: 0 14px;
 }
 
 .btn-primary.btn-danger {

@@ -47,7 +47,7 @@ import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { fmtBytes } from "../taskFiles";
-import { provideCommands, type Command } from "../ui/commands";
+import { inParts, provideCommands, type Command } from "../ui/commands";
 import { edgeScroll } from "../ui/edgeScroll";
 import { showMenu, type MenuEntry } from "../ui/menu";
 import PageHeader from "../ui/PageHeader";
@@ -169,14 +169,14 @@ export default function Tasks() {
                     : papers[0] && titleOf(papers[0]),
             papers: papers.map(keyOf),
             commands: papers.length
-                ? actions
-                      .parts(
+                ? inParts(
+                      actions.parts(
                           papers,
                           () =>
                               coverElement(desk.selection().cursor ?? "") ??
                               document.body,
-                      )
-                      .flat()
+                      ),
+                  )
                 : [],
         };
     });

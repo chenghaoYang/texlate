@@ -1178,6 +1178,7 @@ export interface components {
       max_concurrency?: number | null;
       models: components["schemas"]["ModelEntry"][];
       name: string;
+      needs_key?: boolean;
       preset: string;
       priority: number;
       protocol: string;
