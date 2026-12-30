@@ -62,6 +62,13 @@ _CHANGE = re.compile(
 )
 #: 涨得多就是好的变化；减少的好坏要看减的是什么
 _GROWTH = re.compile(r"增益|\bgains?\b|\bimprov\w*|加速比|\bspeed-?up", re.IGNORECASE)
+#: 这些越少越好。词认不全，认不出的不猜
+_WORSE = re.compile(
+    r"错误|误差|误报|漏检|失败|损失|困惑度|\berr(?:ors?)?\b|\bloss(?:es)?\b|\bmiss(?:es|ed)?\b"
+    r"|\bfail(?:s|ed|ures?)?\b|\bperplexity\b|\bppl\b|\b[wce]er\b|\bf[iv]d\b|\blpips\b"
+    r"|\bmae\b|\bn?r?mse\b|\bnll\b",
+    re.IGNORECASE,
+)
 #: 紧挨在数前面的这些说的是变化；「降到」「升至」后面的则是现在的数
 _MOVED = re.compile(
     r"(?:提[高升]|降低|下降|增加|减少|节省|省下?|(?<![最至])[高低快慢多少涨跌])了?\s?"
@@ -154,6 +161,13 @@ def families(text: str) -> frozenset[str]:
     )
 
 
+def besides(text: str) -> str:
+    """去掉说量了什么、变了多少的词以后，还剩下什么。"""
+    for pattern in (_CHANGE, _GROWTH, _WORSE, *_FAMILIES.values()):
+        text = pattern.sub(" ", text)
+    return text
+
+
 def called(text: str, number: Numeral) -> str:
     """论点把这个数说成什么量的；没有说、或前半句说的不一定是它时为空。
 
@@ -240,4 +254,13 @@ def _among(
     return unit.casefold() in text.casefold()
 
 
-__all__ = ["Column", "better", "called", "families", "fits", "saying", "unit_in"]
+__all__ = [
+    "Column",
+    "besides",
+    "better",
+    "called",
+    "families",
+    "fits",
+    "saying",
+    "unit_in",
+]

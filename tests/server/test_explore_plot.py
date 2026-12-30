@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,7 @@ from texlate.server.explore.originals import Originals
 from texlate.server.explore.stories import levels
 from texlate.server.explore.stories.measures import better, called
 from texlate.server.explore.stories.plot import charted, plotted
+from texlate.server.explore.stories.sheets import main_number
 from texlate.server.schemas.blocks import BarsBlock, ProseBlock, Stat, iter_cites
 from texlate.server.schemas.explore import TodayState
 
@@ -723,6 +725,37 @@ def rows(*lines: str) -> str:
 
 HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
     # 写的是变了多少
+    "drops marked by arrows among values": (
+        table(
+            "lcc",
+            HEAD,
+            rows(
+                "TreeDraft & 81.2 & 95",
+                r"w/o tree & $\downarrow$3.2 & 101",
+                r"w/o cache & $\downarrow$5.1 & 99",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "drops with the arrow behind": (
+        table(
+            "lcc",
+            HEAD,
+            rows(
+                "TreeDraft & 81.2 & 95",
+                r"w/o tree & 3.2$\downarrow$ & 101",
+                r"w/o cache & 5.1$\downarrow$ & 99",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a gain with a plus sign": (
+        table("lcc", HEAD, ROWS + r"Gamma & +9.2 & 300\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     "drops in parentheses": (
         table(
             "lcc",
@@ -736,8 +769,59 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         CLAIM,
         "TreeDraft 81.2 95",
     ),
+    "drops with the value in parentheses": (
+        table(
+            "lcc",
+            HEAD,
+            rows(
+                "TreeDraft & 81.2 & 95",
+                "w/o tree & 3.2 (78.0) & 101",
+                "w/o cache & 5.1 (76.1) & 99",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     # 可能是方法，也可能是算出来的
+    "a strong rival named like a statistic": (
+        table("lcc", HEAD, ROWS + r"GAIN & 90.4 & 288\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a mean that is not the mean of the rows": (
+        table("lcc", HEAD, ROWS + r"Mean & 77.7 & 200\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a rank below the scores": (
+        table("lcc", HEAD, ROWS + r"Our rank & 1 & 1\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     # 各行不是一类东西
+    "a breakdown of time with its total": (
+        table(
+            "lcc",
+            r"Stage & Time (ms) & Acc. (\%)\\",
+            rows(
+                "Drafting & 20.5 & 61.2",
+                "Verification & 95.5 & 81.2",
+                "Sampling & 4.5 & 70.4",
+                "Total & 120.5 & 81.3",
+            ),
+        ),
+        MS,
+        "Verification 95.5 81.2",
+    ),
+    "win rates against each rival": (
+        table(
+            "lcc",
+            r"Baseline & Win (\%) & Pairs\\",
+            rows("Alpha & 81.2 & 95", "Beta & 70.4 & 388", "Gamma & 60.3 & 412"),
+        ),
+        "对 Alpha 的胜率达到 81.2%，一共是 95 对。",
+        "Alpha 81.2 95",
+    ),
     "percentiles of one method": (
         table(
             "lcc",
@@ -746,6 +830,90 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         ),
         Stat(value="95.5", unit="ms", label="p99 时延", note="p50 是 40.5 ms"),
         "p99 95.5",
+    ),
+    "top-1, top-5 and top-10": (
+        table(
+            "lcc",
+            r"Metric & Alpha & TreeDraft\\",
+            rows("Top-1 & 61.2 & 81.2", "Top-5 & 80.4 & 95.0", "Top-10 & 88.8 & 97.0"),
+            PERCENT,
+        ),
+        "Top-1 准确率达到 81.2%，Alpha 只有 61.2%。",
+        "Top-1 61.2 81.2",
+    ),
+    "datasets numbered in their names": (
+        table(
+            "lcc",
+            r"Data & Acc. (\%) & Epochs\\",
+            rows(
+                "CIFAR-10 & 96.1 & 90",
+                "CIFAR-100 & 81.2 & 95",
+                "CIFAR-1000 & 70.4 & 99",
+            ),
+        ),
+        "CIFAR-100 上准确率达到 81.2%，训练了 95 轮。",
+        "CIFAR-100 81.2 95",
+    ),
+    "seeds": (
+        table(
+            "lcc",
+            r"Seed & Acc. (\%) & Latency (ms)\\",
+            rows("1 & 79.8 & 97", "2 & 80.4 & 96", "3 & 81.2 & 95"),
+        ),
+        "第 3 个种子的准确率达到 81.2%，时延为 95 ms。",
+        "3 81.2 95",
+    ),
+    "one method on three datasets": (
+        table(
+            "lcc",
+            r"& Acc. (\%) & Latency (ms)\\",
+            rows(
+                "TreeDraft on MMLU & 61.2 & 412",
+                "TreeDraft on ARC & 70.4 & 388",
+                "TreeDraft on GSM8K & 81.2 & 95",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft on GSM8K 81.2 95",
+    ),
+    "one method on three splits": (
+        table(
+            "lcc",
+            r"& Acc. (\%) & Latency (ms)\\",
+            rows(
+                "TreeDraft (train) & 95.1 & 412",
+                "TreeDraft (dev) & 85.0 & 388",
+                "TreeDraft (test) & 81.2 & 95",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft (test) 81.2 95",
+    ),
+    "each method on its own dataset": (
+        table(
+            "llcc",
+            r"Method & Dataset & Acc. (\%) & Latency (ms)\\",
+            rows(
+                "Alpha & MMLU & 61.2 & 412",
+                "Beta & GSM8K & 70.4 & 388",
+                "TreeDraft & ARC & 81.2 & 95",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft ARC 81.2 95",
+    ),
+    "a second name column that says nothing": (
+        table(
+            "llcc",
+            r"Method & & Acc. (\%) & Latency (ms)\\",
+            rows(
+                "Alpha & MMLU & 61.2 & 412",
+                "Beta & GSM8K & 70.4 & 388",
+                "TreeDraft & ARC & 81.2 & 95",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft ARC 81.2 95",
     ),
     "one class at a time": (
         table(
@@ -760,8 +928,138 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         "F1 达到 90.5%，精确率为 91.1%。",
         "Cat 91.1 90.0 90.5",
     ),
+    "the paper's own training sets": (
+        table(
+            "lcc",
+            r"Training set & Acc. (\%) & Size\\",
+            rows(
+                "TreeDraft-Easy & 61.2 & 1204",
+                "TreeDraft-Hard & 70.4 & 2210",
+                "TreeDraft-All & 81.2 & 3414",
+            ),
+        ),
+        "准确率达到 81.2%，用了 3414 条数据。",
+        "TreeDraft-All 81.2 3414",
+    ),
+    "how often the method is preferred": (
+        table(
+            "lcc",
+            r"Method & Preferred over & Pairs\\",
+            rows(r"Alpha & 81.2\% & 95", r"Beta & 70.4\% & 88", r"Gamma & 66.0\% & 77"),
+        ),
+        "对 Alpha 的偏好率达到 81.2%，一共是 95 对。",
+        "Alpha 81.2% 95",
+    ),
     # 评测集论文
+    "a benchmark among the datasets, side by side": (
+        table(
+            "lccc",
+            r"Model & MMLU & GSM8K & TreeDraft\\",
+            rows("GPT-9 & 90.1 & 95.3 & 31.2", "Claude-9 & 91.4 & 96.0 & 33.8"),
+            PERCENT,
+        ),
+        "准确率从 MMLU 的 90.1% 降到 31.2%。",
+        "GPT-9 90.1 95.3 31.2",
+    ),
+    "a benchmark called ours": (
+        table(
+            "lccc",
+            r"Model & MMLU & GSM8K & Ours\\",
+            rows("GPT-9 & 90.1 & 95.3 & 31.2", "Claude-9 & 91.4 & 96.0 & 33.8"),
+            PERCENT,
+        ),
+        "准确率从 MMLU 的 90.1% 降到 31.2%。",
+        "GPT-9 90.1 95.3 31.2",
+    ),
+    "a benchmark among the datasets, top to bottom": (
+        table(
+            "lcc",
+            r"& GPT-9 & Claude-9\\",
+            rows(
+                "MMLU & 90.1 & 91.4", "GSM8K & 95.3 & 96.0", "TreeDraft & 31.2 & 33.8"
+            ),
+            PERCENT,
+        ),
+        "准确率从 90.1% 降到 31.2%。",
+        "90.1 31.2",
+    ),
+    "a caption that calls the name a benchmark": (
+        table("lcc", r"& Acc. (\%) & Latency (ms)\\", ROWS, "Results on TreeDraft."),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     # 说的不是这一格
+    "the claim matches a rival's number": (
+        table(
+            "lcc",
+            HEAD,
+            rows("Alpha & 61.2 & 412", "Beta & 81.2 & 95", "TreeDraft & 83.0 & 99"),
+        ),
+        CLAIM,
+        "81.2 95",
+    ),
+    "the claim matches the row without the method": (
+        table(
+            "lcc",
+            HEAD,
+            rows("Alpha & 61.2 & 412", "w/o TreeDraft & 81.2 & 95", "Ours & 84.4 & 99"),
+        ),
+        CLAIM,
+        "81.2 95",
+    ),
+    "nobody says whose number it is": (
+        table("lcc", HEAD, ROWS.replace(NAME, "Gamma")),
+        CLAIM,
+        "81.2 95",
+    ),
+    "a name inside another name": (
+        table(
+            "lcc", r"& Acc. (\%) & Latency (ms)\\", ROWS.replace(NAME, "RoTreeDrafta")
+        ),
+        CLAIM,
+        "81.2 95",
+    ),
+    "the claim names another dataset": (
+        table(
+            "lcc",
+            r"Method & MMLU & ARC\\",
+            rows(
+                "Alpha & 61.2 & 41.2", "Beta & 70.4 & 38.8", "TreeDraft & 81.2 & 95.9"
+            ),
+            PERCENT,
+        ),
+        "ARC 上准确率达到 81.2%，另一处是 95.9%。",
+        "TreeDraft 81.2 95.9",
+    ),
+    "two columns with the same head": (
+        table(
+            "lcccc",
+            r"Method & Acc. & F1 & Acc. & F1\\",
+            rows(
+                "Alpha & 61.2 & 60.1 & 41.2 & 40.0",
+                "Beta & 70.4 & 69.9 & 50.4 & 49.3",
+                "TreeDraft & 81.2 & 80.3 & 60.7 & 59.1",
+            ),
+            r"Results (\%).",
+        ),
+        "准确率达到 81.2%，F1 为 80.3%。",
+        "TreeDraft 81.2 80.3",
+    ),
+    "a cell shared by two datasets": (
+        table(
+            "lcc",
+            r"Method & Dev & Test\\",
+            rows(
+                "Alpha & 61.2 & 60.2",
+                r"Beta & \multicolumn{2}{c}{70.4}",
+                "Gamma & 66.0 & 65.0",
+                "TreeDraft & 81.2 & 95.9",
+            ),
+            PERCENT,
+        ),
+        SCORES,
+        "TreeDraft 81.2 95.9",
+    ),
     # 量的是另一回事
     "the F1 of a method told as accuracy": (
         table(
@@ -790,6 +1088,25 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         "TreeDraft 81.2 95",
     ),
     # 半路换了表头
+    "a header repeated half way with other metrics": (
+        table(
+            "lcc",
+            HEAD,
+            MORE + r"\midrule Method & Recall & Memory\\ \midrule " + ROWS,
+        ),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a row that may be a header": (
+        table(
+            "lcc",
+            r"Method & ARC & PIQA\\",
+            ROWS.replace("95", "95.9") + r"Llama & SIQA & BoolQ\\" + MORE,
+            PERCENT,
+        ),
+        SCORES,
+        "TreeDraft 81.2 95.9",
+    ),
 }
 
 
@@ -805,6 +1122,90 @@ def test_what_cannot_be_compared_is_not_drawn(
     assert drawn(tmp_path, source, claim, quote) is None
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        r"Relative improvement & 15.3 & 75\\",
+        r"Rel. change & 32.7 & 77\\",
+        r"Ours vs.\ Beta & 10.8 & 293\\",
+        r"Improvement over SOTA & 9.9 & 200\\",
+        r"$\Delta$ (Ours $-$ Beta) & 10.8 & 293\\",
+        r"Gain w.r.t. Beta & 10.8 & 293\\",
+        r"\midrule Improvement & +10.8 & $-$293\\",
+        r"Std.\ dev. & 1.2 & 9\\",
+        r"$p$-value & 0.01 & 0.02\\",
+        r"\#Samples & 512 & 512\\",
+        r"No.\ of runs & 5 & 5\\",
+        r"Average & 70.9 & 298\\",
+        r"Overall & 70.9 & 298\\",
+        r"Gap & 10.8 & 293\\",
+        r"\multicolumn{3}{l}{\footnotesize * Reported by Li et al.}\\",
+    ],
+)
+def test_a_row_worked_out_from_the_others_is_not_a_rival(
+    tmp_path: Path, extra: str
+) -> None:
+    draft = drawn(tmp_path, table("lcc", HEAD, ROWS + extra))
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+
+
+@pytest.mark.parametrize("extra", ["vs.\\ best", r"$\Delta$", r"Rel.\ gain", "Speedup"])
+def test_a_column_worked_out_from_the_others_is_not_a_rival(
+    tmp_path: Path, extra: str
+) -> None:
+    ratio = extra == "Speedup"
+    source = table(
+        "lcccc",
+        rf"Dataset & Alpha & Beta & TreeDraft & {extra}\\",
+        rows(
+            f"MMLU & 61.2 & 70.4 & 81.2 & {1.15 if ratio else 10.8}",
+            f"GSM8K & 41.2 & 50.4 & 60.7 & {1.20 if ratio else 10.3}",
+        ),
+        PERCENT,
+    )
+    claim = "准确率达到 81.2%，GSM8K 上是 60.7%。"
+    draft = drawn(tmp_path, source, claim, "81.2 60.7")
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+
+
+def test_the_papers_own_method_may_be_called_gain(tmp_path: Path) -> None:
+    source = table("lcc", HEAD, ROWS.replace(NAME, "GAIN (Ours)"))
+    draft = drawn(tmp_path, source, CLAIM, "GAIN (Ours) 81.2 95", name="GAIN")
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", "GAIN"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [r"Gamma & OOM & Timeout\\", r"Gamma & -- & --\\", r"& & \\", r"& (0.2) & (5)\\"],
+    ids=["failed runs", "dashes", "a spacer", "errors beneath"],
+)
+def test_a_row_without_results_does_not_cut_the_table_in_two(
+    tmp_path: Path, extra: str
+) -> None:
+    alpha, rest = ROWS.split(r"\\", 1)
+    draft = drawn(tmp_path, table("lcc", HEAD, rf"{alpha}\\ {extra} {rest}"))
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+
+
+def test_every_row_of_a_rival_is_drawn(tmp_path: Path) -> None:
+    source = table(
+        "llcc",
+        r"Method & Backbone & Acc. (\%) & Latency (ms)\\",
+        rows(
+            "Alpha & RN50 & 61.2 & 412",
+            "& ViT-L & 88.8 & 500",
+            "Beta & RN101 & 70.4 & 388",
+            "TreeDraft & RN50 & 81.2 & 95",
+        ),
+    )
+    draft = drawn(tmp_path, source, CLAIM, "TreeDraft RN50 81.2 95")
+    # Alpha 更强的那一行没有写名字，也不能悄悄丢掉。
+    assert shown(draft) == [
+        *(("Alpha (RN50)", "61.2%"), ("Alpha (ViT-L)", "88.8%")),
+        *(("Beta", "70.4%"), (NAME, "81.2%")),
+    ]
+
+
 def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -> None:
     source = table(
         "lcc",
@@ -814,6 +1215,16 @@ def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -
     )
     draft = drawn(tmp_path, source, CLAIM, "TreeDraft 81.2 (+20.0) 95")
     assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
+
+
+@pytest.mark.parametrize("blank", [" ", "\u00a0", "\t"])
+def test_a_cell_full_of_blanks_is_read_in_time(blank: str) -> None:
+    start = time.perf_counter()
+    assert main_number(f"61.2{blank * 5000}x") is None
+    found = main_number(f"61.2{blank * 50}(0.3)")
+    assert found is not None
+    assert found.value == 61.2  # noqa: PLR2004 -- 就是写着的那个数
+    assert time.perf_counter() - start < 1
 
 
 # ---------- 读表 ----------
