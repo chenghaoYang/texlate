@@ -40,18 +40,23 @@ def pdf_labels(pdf: Path, digest: str) -> dict[str, str]:
 
 
 def linearize_pdf(path: Path) -> None:
-    """将新编译 PDF 无损重写为 Linearized（Fast Web View）格式；失败保留原文件。"""
+    """将新编译 PDF 无损重写为 Linearized（Fast Web View）格式；失败保留原文件。
+
+    有损伤的也原样保留：qpdf 修复时会丢掉读不出的页，阅读器自己修往往看得到更多。
+    """
     tmp = path.with_name(f".{path.name}.linearize.tmp")
     try:
         import pikepdf  # noqa: PLC0415 -- 仅新产物落盘时按需导入
 
-        with pikepdf.open(path) as pdf:
+        with pikepdf.open(path, attempt_recovery=False) as pdf:
             pdf.save(
                 tmp,
                 linearize=True,
                 object_stream_mode=pikepdf.ObjectStreamMode.generate,
                 compress_streams=True,
             )
+            if warnings := pdf.get_warnings():
+                raise ValueError(warnings[0])  # noqa: TRY301 -- 与打不开同样处理
         tmp.replace(path)
     except Exception:
         log.warning("pdf linearization skipped: %s", path, exc_info=True)
