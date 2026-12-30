@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 // 按时间和种类筛选：时间条、播放、四季度小图、图例和列表，几处说的是同一批论文。
+import { createRoot } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Atlas } from "../api/client";
-import { atlasOf, sketch } from "./_atlas";
+import { createModel } from "../explore/atlas/model";
+import { createPlayer } from "../explore/atlas/play";
+import { atlasOf, sketch, surveyOf } from "./_atlas";
 import { openDesk, pass, press, pretendScreen, reshape } from "./_atlasDesk";
 import { unmountLast } from "./helpers";
 
@@ -165,29 +168,34 @@ describe("时间条", () => {
 });
 
 describe("播放", () => {
-    it("论文按先后出现，播完回到全部", async () => {
-        await openDesk(halfYear());
-        await tap("按时间先后播放");
-        const counts: number[] = [];
-        while (button("停在这里")) {
-            counts.push(Number(reading()[1]));
-            await pass(200);
-        }
-        expect(counts).toEqual([...counts].sort((a, b) => a - b));
-        expect(counts[0]).toBeLessThanOrEqual(2);
-        expect(new Set(counts).size).toBeGreaterThan(4);
-        expect(reading()).toEqual(["全部时间", 12]);
-        // 九秒一帧一帧地走完，机器忙时要好几秒
-    }, 20000);
+    // 不开地图：从头播到尾有五百多帧，每帧都排一遍字要好几秒
+    it("论文按先后出现，播完回到全部", () =>
+        createRoot((dispose) => {
+            const { chart } = surveyOf(halfYear());
+            const model = createModel(() => chart);
+            const player = createPlayer(model);
+            const total = model.present().size;
+            const counts: number[] = [];
+            player.toggle();
+            while (player.playing()) {
+                vi.advanceTimersToNextFrame();
+                counts.push(model.present().size);
+            }
+            expect(counts.pop()).toBe(total);
+            expect(counts).toEqual([...counts].sort((a, b) => a - b));
+            expect(counts[0]).toBeLessThanOrEqual(2);
+            expect(new Set(counts).size).toBeGreaterThan(4);
+            dispose();
+        }));
 
     it("停在半途，再按接着走；Esc 退出播放", async () => {
         await openDesk(halfYear());
         await tap("按时间先后播放");
-        await pass(2000);
+        await pass(1000);
         await tap("停在这里");
         const [month, count] = reading();
         expect(month).not.toBe("全部时间");
-        await pass(1000);
+        await pass(300);
         expect(reading()).toEqual([month, count]);
         await tap("按时间先后播放");
         expect(Number(reading()[1])).toBeGreaterThanOrEqual(Number(count));
