@@ -80,8 +80,8 @@ const askRoute = () => {
 
 export type Session = ReturnType<typeof createSession>;
 
-/** 须在组件内调用 */
-export function createSession() {
+/** 须在组件内调用。onTurn：换到另一段提问，或回到首页 */
+export function createSession(onTurn: () => void) {
     const id = createMemo(() => askRoute()?.thread ?? "");
     /** 这段提问删掉了，或者不在这台电脑上；再读多少次也读不到 */
     const [missing, setMissing] = createSignal(false);
@@ -123,6 +123,7 @@ export function createSession() {
             if (now === (thread.data()?.id ?? "")) return;
             thread.reset();
             setMissing(false);
+            onTurn();
             if (now) void thread.refresh();
         }),
     );

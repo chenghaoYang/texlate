@@ -192,6 +192,23 @@ describe("几段提问之间不串", () => {
     });
 });
 
+it("换到另一段提问，或者回到首页，都从头看起", async () => {
+    serve(
+        thread("a", [turn("甲的问题", { blocks: [bars()] })]),
+        thread("b", [turn("乙的问题", { blocks: [bars()] })]),
+    );
+    await open("#/ask/a");
+    const page = $("main");
+    page.scrollTop = 800;
+    navigate({ page: "ask", thread: "b" });
+    await flush();
+    expect(page.scrollTop).toBe(0);
+    page.scrollTop = 800;
+    navigate({ page: "ask" });
+    await flush();
+    expect(page.scrollTop).toBe(0);
+});
+
 describe("接着问", () => {
     const answered = () =>
         thread("a", [

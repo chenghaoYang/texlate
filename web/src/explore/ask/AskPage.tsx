@@ -86,7 +86,10 @@ export default function AskPage() {
     let column!: HTMLDivElement;
     let recall!: HTMLButtonElement;
     let parts: ComposerHandle | undefined;
-    const session = createSession();
+    const session = createSession(() => {
+        // 都从头看起，不留在上一篇滚到的地方
+        if (main) main.scrollTop = 0;
+    });
     const library = createMemo(libraryPapers);
     const cited = () => session.thread.data()?.papers ?? {};
     const choices = createMemo(() =>
