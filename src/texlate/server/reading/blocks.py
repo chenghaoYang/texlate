@@ -244,15 +244,11 @@ class BlockReader:
         for child in children:
             if any(a <= child.start < b for a, b, _ in loose):
                 continue
-            whole = self._whole(child) or child
-            cuts.append(
-                _Cut(
-                    whole.start,
-                    whole.end,
-                    lambda e=child: self._environment(e),
-                    floating=child.is_float,
-                )
-            )
+            whole, floating = self._whole(child) or child, child.is_float
+            at = whole.start, whole.end
+            if chunk := self._around_file(child):
+                at, floating = (chunk.end - 1, chunk.end), True
+            cuts.append(_Cut(*at, lambda e=child: self._environment(e), floating))
         for match in _REFERENCES.finditer(self.view, start, end):
             at = match.start()
             if not any(c.start <= at < c.end for c in env.children):
@@ -269,7 +265,15 @@ class BlockReader:
         if env.base in MATH_ENVS:
             return True
         chunk = self.paper.chunk_at(env.start)
-        return chunk is not None and env.end <= chunk.end and not self._whole(env)
+        if chunk is None or env.end > chunk.end or self._around_file(env):
+            return False
+        return not self._whole(env)
+
+    def _around_file(self, env: Env) -> PlacedChunk | None:
+        """一段话里写着的代码是从文件读来的时，这段话的译块；里面没有代码，排在它之后。"""
+        code = kind_of(env.name, self.paper.environments) == "code"
+        read_in = code and self.paper.source.inserted(env.start)
+        return self.paper.chunk_at(env.start) if read_in else None
 
     def _by_environment(self) -> dict[int, list[Heading]]:
         """标题归到最内层的环境。"""
@@ -444,8 +448,7 @@ class BlockReader:
         """方框标题：写在这一处的选项里，或由论文自己定义的样式带出。"""
         options = self._options(env)
         if options and (span := option_value(self.view, options, "title")):
-            words = self.paper.source.shown[slice(*span)]  # 译块从选项开始时取不到
-            return self.texts.pair(*span) or self.texts.read(words)
+            return self.texts.option(span)
         return self._own_title(env)
 
     def _options(self, env: Env) -> Span | None:
@@ -493,7 +496,7 @@ class BlockReader:
         if boxed and (title := self._box_title(env)):
             box = {"type": "box", "at": env.start, "title": title, "blocks": [block]}
             return [box]
-        return self.floats.captioned(env, [block])
+        return self.floats.captioned(env, [block] if block["code"] else [])
 
     # ---------------------------------------------------------- 列表
 

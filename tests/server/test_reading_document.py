@@ -665,6 +665,50 @@ def test_code_set_by_the_authors_own_environments_shows_once(
     assert lines == [*shown, f"译{LONG} See <{ref}>."]
 
 
+_CODE = "def f(x):\n    return 5 % x\n\n\\end{document}\n"
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        (
+            r"\lstinputlisting[language=Python,caption={Rest [of x]},label=x]{f.py}",
+            ("listing 1: EN Rest [of x]", "  code: "),
+        ),
+        (r"\inputminted[fontsize=\small]{python}{f.py}", ("code: ",)),
+        (r"\verbatiminput{f.py}", ("code: ",)),
+        (r"\VerbatimInput{./f.py}", ("code: ",)),
+    ],
+)
+def test_code_kept_in_a_file_is_read_in(
+    tmp_path: Path, command: str, shown: tuple[str, ...]
+) -> None:
+    document = read_paper(
+        tmp_path,
+        f"{LONG}\n\n{command}\n\nSee \\ref{{x}}. {LONG}\n\n"
+        f"{command.replace(',label=x', '')} This is how it looks. {LONG}",
+        r"\usepackage{listings,minted,verbatim,fancyvrb}",
+        f_py=_CODE,
+    )
+    code = [line + _CODE.rstrip() if "code" in line else line for line in shown]
+    ref = "1" if "label" in command else "?"
+    again = [line.replace("1", "2") if "Rest" in line else line for line in code]
+    assert sketch(document["blocks"]) == [
+        *(f"译{LONG}", *code, f"译See <{ref}>. {LONG}"),
+        *(f"译This is how it looks. {LONG}", *again),
+    ]
+
+
+def test_only_the_lines_asked_for_are_read_in(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\lstinputlisting[firstline=2, lastline=3]{steps.txt}\n\n"
+        f"\\lstinputlisting{{gone.txt}}\n\n{LONG}",
+        steps_txt="one\ntwo\nthree\nfour\n",
+    )
+    assert lines == ["code: two\nthree", f"译{LONG}"]
+
+
 # -------------------------------------------------------------- 图、表与算法
 
 
