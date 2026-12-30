@@ -919,6 +919,9 @@ button.atlas-origin:hover {
     align-items: center;
     gap: 6px;
 }
+.atlas-strip-tools .ui-pill[aria-expanded="true"] {
+    background: var(--accent-soft);
+}
 
 /* ---------- 近四个季度 ---------- */
 
