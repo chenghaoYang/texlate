@@ -3,7 +3,7 @@
 
 import { createEffect, createMemo, For, on, Show } from "solid-js";
 import Title from "../../ui/Title";
-import { dragPapers } from "../papers";
+import { byline, dragPapers } from "../papers";
 import type { Chart, Paper } from "./chart";
 import type { Model } from "./model";
 import { clamp } from "./motion";
@@ -57,11 +57,16 @@ export default function Outline(props: {
     });
     // 选中的一行跟着焦点走，滚动到看得见的地方
     createEffect(
-        on(model.chosen, (papers) => {
+        on(model.choice, (choice) => {
             const row = host.querySelector<HTMLElement>(
-                `[data-index="${papers.at(-1)?.index}"]`,
+                choice?.kind === "papers"
+                    ? `[data-index="${choice.papers.at(-1)!.index}"]`
+                    : '[aria-pressed="true"]',
             );
-            row?.scrollIntoView({ block: "nearest" });
+            const show = () => row?.scrollIntoView({ block: "nearest" });
+            show();
+            // 远处的几段到了眼前才量出真正的高度，位置会跟着变
+            requestAnimationFrame(show);
             if (host.contains(document.activeElement))
                 row?.focus({ preventScroll: true });
         }),
@@ -138,7 +143,18 @@ export default function Outline(props: {
                                         <b>
                                             <Title text={paper.title} />
                                         </b>
-                                        <small>{beneath(paper)}</small>
+                                        <small>
+                                            {beneath(
+                                                paper,
+                                                byline({
+                                                    ...paper.card,
+                                                    published: "",
+                                                }),
+                                            )}
+                                        </small>
+                                        <small>
+                                            {paper.card.published.slice(0, 4)}
+                                        </small>
                                         <small>{kindName[paper.kind]}</small>
                                         <small>
                                             {s.citedLine(paper.cited)}
@@ -152,7 +168,7 @@ export default function Outline(props: {
             </For>
             <Show when={!model.matches() && props.chart.gaps.length}>
                 <section>
-                    <h2>{s.gap}</h2>
+                    <h2>{s.gaps}</h2>
                     <For each={props.chart.gaps}>
                         {(gap) => (
                             <button

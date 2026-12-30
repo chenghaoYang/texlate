@@ -177,7 +177,9 @@ describe("引文是表格里的一行", () => {
         const cell = (text: string, rows?: number) => ({ en: [text], rows });
         asked.mockResolvedValue({
             kind: "table",
+            name: null,
             number: "",
+            caption: null,
             table: {
                 type: "table",
                 id: "t",

@@ -37,11 +37,20 @@ export const s = pick(
             time: "按时间排列",
             citation: "按引用排列",
         },
-        /** 图例的两句话，窄时各占一行 */
+        /** 图例里的几句话，要紧的在前；放不下时从后面的省起 */
         hint: {
-            meaning: ["越近越像，不表示引用。", "点越大，被你库里越多论文引用"],
-            time: ["从左到右是年月，每个方向一行。", "论文多的时段画得更宽"],
-            citation: ["从左到右是年月。", "越高，被你库里越多论文引用"],
+            meaning: [
+                "越近越像，不表示引用",
+                "越大，被你越多论文引用",
+                // 深色界面里密的地方反而亮，不能说越深
+                "颜色越浓，论文越密",
+            ],
+            time: [
+                "横向是年月，每行一个方向",
+                "越大，被你越多论文引用",
+                "论文多的时段画得更宽",
+            ],
+            citation: ["横向是年月", "越高，被你越多论文引用"],
         },
 
         kinds: "显示哪些论文",
@@ -51,6 +60,9 @@ export const s = pick(
         libraryShort: "已在库",
         citedShort: "未收入",
         candidateShort: "新论文",
+        /** 图例里挨着符号写 */
+        mine: "你的论文",
+        absent: "还没收进来",
         citedBy: (n: number) => `你库里有 ${n} 篇引用了它`,
         /** 为零就不说 */
         citedLine: (n: number) => (n ? `被 ${n} 篇引用` : ""),
@@ -144,6 +156,8 @@ export const s = pick(
         keywords: "关键词",
 
         gap: "空白",
+        gaps: "空白",
+        gapNext: "两个方向相近，却没有一篇把它们连起来。点一下看下一处",
         gapBetween: (a: string, b: string) => `「${a}」与「${b}」之间`,
         gapAsk: "去提问",
         gapQuestion: "值得问的问题",
@@ -204,17 +218,16 @@ export const s = pick(
         },
         hint: {
             meaning: [
-                "Closer: more alike, not cited. ",
-                "Bigger: cited by more of your papers",
+                "Closer: more alike, not cited",
+                "Bigger: more of yours cite it",
+                "Richer color: more papers",
             ],
             time: [
-                "Time runs right, one row per field. ",
+                "One row per field, over time",
+                "Bigger: more of yours cite it",
                 "Busier months are drawn wider",
             ],
-            citation: [
-                "Time runs right. ",
-                "Higher: cited by more of your papers",
-            ],
+            citation: ["Time runs right", "Higher: more of yours cite it"],
         },
 
         kinds: "Papers to show",
@@ -224,6 +237,8 @@ export const s = pick(
         libraryShort: "In library",
         citedShort: "Not added",
         candidateShort: "New",
+        mine: "Yours",
+        absent: "Not added",
         citedBy: (n: number) => `Cited by ${papers(n)} in your library`,
         citedLine: (n: number) => (n ? `Cited by ${n}` : ""),
         citedRow: (from: number, to: number) =>
@@ -318,6 +333,9 @@ export const s = pick(
         keywords: "Keywords",
 
         gap: "Gap",
+        gaps: "Gaps",
+        gapNext:
+            "Two fields close together that no paper connects yet. Click for the next one",
         gapBetween: (a: string, b: string) => `Between “${a}” and “${b}”`,
         gapAsk: "Ask this",
         gapQuestion: "A question worth asking",
@@ -363,6 +381,13 @@ export const s = pick(
 export const kindName = {
     library: s.libraryShort,
     cited: s.citedShort,
+    candidate: s.candidateShort,
+};
+
+/** 图例里挨着符号写的名字，读起来就是一句：实心是你的论文，空心还没收进来 */
+export const markName = {
+    library: s.mine,
+    cited: s.absent,
     candidate: s.candidateShort,
 };
 

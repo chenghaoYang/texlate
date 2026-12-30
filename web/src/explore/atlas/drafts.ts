@@ -136,8 +136,12 @@ interface Recipe {
     brief?: boolean;
 }
 
-/** 点越大越先拿到名字，看的人先问的就是它；一样大的按代表性 */
-const bySize = (a: Paper, b: Paper): number =>
+/** 自己的论文，名字和卡片也比没收进来的醒目 */
+const lookOf = ({ kind }: Paper, look: "paper" | "tile" = "paper"): Look =>
+    kind === "library" ? `${look}-own` : look;
+
+/** 引用排列看的是谁最高，高的先拿到名字；一样高的按代表性 */
+const byHeight = (a: Paper, b: Paper): number =>
     b.cited - a.cited || byStanding(a, b);
 
 const centred = ({ w, h }: Body, dy = 0): Point => [-w / 2, -h / 2 + dy];
@@ -250,10 +254,10 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     // ---------- 论文 ----------
 
     /** 称呼尽量写窄，两行放不下的才放宽 */
-    const shortly = ({ short }: Paper, look: Look = "paper"): Body => {
-        const narrow = compose(look, short, 132, 2);
+    const shortly = (paper: Paper, look = lookOf(paper)): Body => {
+        const narrow = compose(look, paper.short, 132, 2);
         return narrow.lines.at(-1)!.endsWith("…")
-            ? compose(look, short, 190, ROWS)
+            ? compose(look, paper.short, 190, ROWS)
             : narrow;
     };
     /** 选中的。few 时全名非写不可；选得多了先保证都有称呼，写得下再换成全名 */
@@ -283,7 +287,9 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     const related = (layout: Layout, paper: Paper, note: string): Draft => {
         const bodies = [
             shortly(paper),
-            compose("paper", paper.alias || paper.title, 190, ROWS, [note]),
+            compose(lookOf(paper), paper.alias || paper.title, 190, ROWS, [
+                note,
+            ]),
         ];
         return {
             ...placeAt(layout, paper),
@@ -328,16 +334,19 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             : (layout.rows ? 0.6 : 1) * (NAMES / layout.near);
         const [head, under] = headOf(paper);
         const short = shortly(paper);
-        const full = compose("paper", head, 176, ROWS, [under]);
-        const text = compose("tile", head, TILE.w - TILE.face - 28, ROWS, [
-            under,
-            byLine(paper),
-        ]);
+        const full = compose(lookOf(paper), head, 176, ROWS, [under]);
+        const text = compose(
+            lookOf(paper, "tile"),
+            head,
+            TILE.w - TILE.face - 28,
+            ROWS,
+            [under, byLine(paper)],
+        );
         const card: Body = {
             ...text,
             w: TILE.w,
             h: Math.max(TILE.h, text.h + 16),
-            tile: paper,
+            tile: { paper, hue: chart.isles[paper.isle].hue },
         };
         const beside = (body: Body, from: number) =>
             formOf(body, around(body, paper.r), from);
@@ -681,7 +690,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             const order = wanted
                 .flatMap((isle) => here[isle.index])
                 .filter((paper) => !named.includes(paper))
-                .sort(bySize);
+                .sort(layout.lens === "citation" ? byHeight : byStanding);
             // 全图时就有短题的几篇：各岛分到的差不多；引用排列里看的是谁最高
             const sizes = wanted.map(({ index }) => here[index].length);
             const most = Math.max(...sizes);

@@ -134,7 +134,7 @@ export function createSmall(
                         layout.x[index],
                         layout.y[index],
                         0,
-                        3,
+                        kind === "library" ? 3.6 : 2.2,
                         KIND[kind],
                         isle,
                         // 踩着的那层纸落定后点才出现

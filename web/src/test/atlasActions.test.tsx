@@ -199,6 +199,44 @@ describe("移到分组", () => {
     });
 });
 
+describe("图例里的空白", () => {
+    const legend = () => document.querySelector<HTMLElement>(".atlas-legend")!;
+    const next = async () => {
+        const buttons = legend().querySelectorAll("button");
+        buttons[buttons.length - 1].click();
+        await pass();
+        return text(buttons[buttons.length - 1]);
+    };
+
+    it("点一下看一处，看完从头来；正按时间排着就先换回相似", async () => {
+        const desk = await open();
+        const { gaps } = desk.chart;
+        await press("2");
+        expect(document.querySelector(".atlas-tag.is-gap")).toBeNull();
+        for (const [i, gap] of [...gaps, gaps[0]].entries()) {
+            expect(await next()).toContain(
+                `${(i % gaps.length) + 1}/${gaps.length}`,
+            );
+            expect(panel()).toBe(gap.title);
+            expect(route()).toMatchObject({ focus: gap.id });
+            expect(document.querySelector(".atlas-tag.is-gap")).toBeTruthy();
+        }
+    });
+
+    it("列表里没有远近和大小可说；点空白不离开列表，那一行滚到看得见的地方", async () => {
+        const { chart } = await open();
+        expect(text(legend())).toContain("越近越像，不表示引用");
+        await press("L");
+        expect(text(legend())).not.toContain("越近越像");
+        const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+        await next();
+        expect(panel()).toBe(chart.gaps[0].title);
+        expect(document.querySelector(".atlas-outline")).toBeTruthy();
+        const [row] = scrolled.mock.contexts as Element[];
+        expect(text(row)).toContain(chart.gaps[0].title);
+    });
+});
+
 describe("提问", () => {
     it("对比几篇时，把它们都带过去", async () => {
         const desk = await open();

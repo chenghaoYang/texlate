@@ -1,5 +1,5 @@
-// 论文点：库内实心，反复引用但库里没有的是垫了纸的粗圈，新论文是透明的细圈。
-// 形状由距离场画出，任何倍率下边缘都清晰。
+// 论文点：自己的是带白边的实心圆片，贴在图上；没收进来的只有一道圈，常被引用的粗，
+// 新论文细。形状由距离场画出，任何倍率下边缘都清晰。
 
 import { createProgram, createTexture } from "./program";
 import { SIGHT, sightUniforms, type Sight } from "./sight";
@@ -44,25 +44,24 @@ void main() {
     if (vLook.z < 0.004) discard;
     float far = length(vAt);
     vec4 out4 = vec4(0.0);
-    // 点小的时候，纸边、圈和投影一起变细，中间的颜色不会被挤没
+    // 点小的时候，白边、圈和投影一起变细，中间的颜色不会被挤没
     float unit = min(uDpr, vRadius / 4.5);
-    // 纸片的投影
-    float shade = smoothstep(vRadius + 2.6 * unit, vRadius - unit,
-        length(vAt - vec2(0.5, 1.0) * unit));
-    out4 = vec4(vec3(0.0), shade * 0.22);
     float edge = clamp(vRadius - far + 0.5, 0.0, 1.0);
     if (vLook.x < 0.5) {
-        // 实心：外圈留一道纸边，叠在一起也分得开
+        float shade = smoothstep(vRadius + 2.6 * unit, vRadius - unit,
+            length(vAt - vec2(0.5, 1.0) * unit));
+        out4 = vec4(vec3(0.0), shade * 0.22);
+        // 白边把它从岛上托起来，叠在一起也分得开
         out4 = over(out4, uPaper, edge);
-        float core = clamp(vRadius - 1.25 * unit - far + 0.5, 0.0, 1.0);
+        float core = clamp(vRadius - 1.5 * unit - far + 0.5, 0.0, 1.0);
         out4 = over(out4, vInk, core);
     } else {
-        // 未收入的是垫了纸的粗圈；新论文只有一道细圈，透出底下的岛
-        bool faint = vLook.x > 1.5;
-        float line = (faint ? 1.3 : 1.9) * unit;
-        out4 = faint ? vec4(0.0) : over(out4, uPaper, edge);
+        // 圈里衬一点纸色，压在深的几层纸上也看得清
+        bool fresh = vLook.x > 1.5;
+        float line = (fresh ? 1.2 : 2.0) * unit;
         float band = edge * clamp(far - (vRadius - line) + 0.5, 0.0, 1.0);
-        out4 = over(out4, vInk, band);
+        out4 = over(out4, uPaper, edge * 0.35);
+        out4 = over(out4, vInk, band * 0.75);
     }
     // 选中与悬停的外环
     if (vLook.w > 0.004) {

@@ -110,10 +110,15 @@ main.page.atlas {
     color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 600 var(--text-body) var(--font-ui);
 }
+/* 自己的论文名字加粗，没收进来的淡一些 */
 .atlas-tag.is-paper {
-    font: 500 var(--text-note) var(--font-ui);
+    color: color-mix(in srgb, var(--map-ink) 82%, transparent);
+    font: 400 var(--text-note) var(--font-ui);
 }
-.atlas-tag.is-paper.is-faint {
+.atlas-tag.is-paper-own {
+    font: 600 var(--text-note) var(--font-ui);
+}
+.atlas-tag:is(.is-paper, .is-paper-own).is-faint {
     opacity: 0.6;
 }
 .atlas-tag.is-paper-on {
@@ -198,17 +203,25 @@ main.page.atlas {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
-.atlas-tag.is-tile {
+.atlas-tag:is(.is-tile, .is-tile-own) {
     display: flex;
     align-items: center;
     gap: 9px;
     box-sizing: border-box;
     padding: 8px;
     border-radius: var(--radius-md);
+    text-align: left;
+}
+/* 没收进来的卡片平放在岛上，带着岛的颜色；自己的是白的，抬起来 */
+.atlas-tag.is-tile {
+    background: var(--theme-wash);
+    box-shadow: 0 0 0 1px var(--hairline);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.atlas-tag.is-tile-own {
     background: var(--panel);
     box-shadow: var(--lift-2);
-    font: 500 var(--text-note) var(--font-ui);
-    text-align: left;
+    font: 600 var(--text-note) var(--font-ui);
 }
 .atlas-tile-face {
     flex: none;
@@ -514,8 +527,8 @@ main.page.atlas {
     --mark: var(--ink-2);
     display: inline-block;
     flex: none;
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     box-sizing: border-box;
 }
@@ -523,10 +536,12 @@ main.page.atlas {
     --mark: var(--theme);
 }
 .atlas-mark.is-library {
+    width: 11px;
+    height: 11px;
     background: var(--mark);
 }
 .atlas-mark.is-cited {
-    border: 2.5px solid var(--mark);
+    border: 2px solid var(--mark);
 }
 .atlas-mark.is-candidate {
     border: 1.25px solid var(--mark);
@@ -744,7 +759,6 @@ button.atlas-origin:hover {
 .atlas-legend {
     display: flex;
     align-items: center;
-    gap: 10px;
     padding: 4px 5px;
     border-radius: 18px;
     color: var(--ink-2);
@@ -755,10 +769,10 @@ button.atlas-origin:hover {
     flex: none;
 }
 .atlas-legend p {
-    margin: 0 9px 0 0;
-}
-.atlas-legend p:first-child {
-    margin-left: 9px;
+    display: flex;
+    gap: 0 14px;
+    margin: 0 9px 0 10px;
+    white-space: nowrap;
 }
 .atlas-legend button {
     display: inline-flex;
@@ -1041,7 +1055,7 @@ button.atlas-origin:hover {
 }
 .atlas-outline-row {
     display: grid;
-    grid-template-columns: 12px minmax(0, 1fr) 150px 48px 88px;
+    grid-template-columns: 12px minmax(0, 1fr) 140px 32px 48px 88px;
     align-items: baseline;
     gap: 10px;
     width: 100%;
@@ -1072,7 +1086,7 @@ button.atlas-origin:hover {
     background: var(--accent-soft);
 }
 button.atlas-outline-row {
-    grid-template-columns: 12px minmax(0, 1fr) auto;
+    grid-template-columns: 12px fit-content(70%) minmax(0, 1fr);
 }
 
 /* ---------- 还没有地图 ---------- */
@@ -1097,18 +1111,25 @@ main.page.atlas.is-blank {
 
 /* ---------- 窄窗口 ---------- */
 
-/* 图例越窄说得越少：两句说明先各占一行，再去掉，最后篇数也不写 */
-@container corner (max-width: 860px) {
+/* 图例越窄说得越少：几句说明先排成两行，省掉最后一句，再全部省掉，最后篇数也不写 */
+@container corner (max-width: 1080px) {
     /* 比一行时只高两像素 */
     .atlas-legend {
         padding-block: 2px;
     }
-    .atlas-legend p span {
-        display: block;
+    .atlas-legend p {
+        display: grid;
+        grid-template-rows: auto auto;
+        grid-auto-flow: column;
+    }
+}
+@container corner (max-width: 890px) {
+    .atlas-legend p span:nth-child(3) {
+        display: none;
     }
 }
 @container corner (max-width: 690px) {
-    .atlas-legend p:not(:first-child) {
+    .atlas-legend p {
         display: none;
     }
 }
@@ -1137,9 +1158,9 @@ main.page.atlas.is-blank {
         font-size: 17px;
     }
     .atlas-outline-row {
-        grid-template-columns: 12px minmax(0, 1fr) 120px;
+        grid-template-columns: 12px minmax(0, 1fr) 100px 32px;
     }
-    .atlas-outline-row small:nth-of-type(n + 2) {
+    .atlas-outline-row small:nth-of-type(n + 3) {
         display: none;
     }
 }

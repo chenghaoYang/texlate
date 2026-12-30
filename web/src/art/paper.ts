@@ -87,17 +87,22 @@ const TINT = 0.8;
 /** 夜里的深色纸从整叠颜色的哪里开始 */
 const LIFTED = 0.62;
 
-/** 八种主题色相各配两个搭档，按色环上看着舒服的组合手工挑选：点睛色只露一小块，
-    两张纸各占半幅时另一半用 partner 的浅色 */
-const MATCHES: readonly { hue: number; accent: number; partner: number }[] = [
-    { hue: 255, accent: 45, partner: 45 },
-    { hue: 45, accent: 235, partner: 255 },
-    { hue: 165, accent: 45, partner: 85 },
-    { hue: 85, accent: 25, partner: 255 },
-    { hue: 350, accent: 75, partner: 85 },
-    { hue: 145, accent: 75, partner: 85 },
-    { hue: 295, accent: 65, partner: 45 },
-    { hue: 25, accent: 220, partner: 220 },
+/** 八种主题色相各配三个搭档，按色环上看着舒服的组合手工挑选：点睛色只露一小块，两张纸各占半幅时
+    另一半用 partner 的浅色，third 和前两种都分得开，用来画对照 */
+const MATCHES: readonly {
+    hue: number;
+    accent: number;
+    partner: number;
+    third: number;
+}[] = [
+    { hue: 255, accent: 45, partner: 45, third: 165 },
+    { hue: 45, accent: 235, partner: 255, third: 165 },
+    { hue: 165, accent: 45, partner: 85, third: 255 },
+    { hue: 85, accent: 25, partner: 255, third: 255 },
+    { hue: 350, accent: 75, partner: 85, third: 255 },
+    { hue: 145, accent: 75, partner: 85, third: 255 },
+    { hue: 295, accent: 65, partner: 45, third: 165 },
+    { hue: 25, accent: 220, partner: 220, third: 145 },
 ];
 
 /** 色环上从 a 转到 b 的最短角度，带方向 */
@@ -206,8 +211,10 @@ export function paperLch(
     );
 }
 
-/** 离得最近的那种主题色相配好的两个搭档 */
-export const matchOf = (hue: number): { accent: number; partner: number } =>
+/** 离得最近的那种主题色相配好的几个搭档 */
+export const matchOf = (
+    hue: number,
+): { accent: number; partner: number; third: number } =>
     MATCHES.reduce((best, next) =>
         Math.abs(turn(hue, next.hue)) < Math.abs(turn(hue, best.hue))
             ? next

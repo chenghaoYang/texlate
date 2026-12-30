@@ -58,11 +58,15 @@ const press = (key: string, over: KeyboardEventInit = {}) =>
 /** 时间往前走；写作和回答途中界面每秒取一次 */
 const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-async function open() {
-    mountToBody(() => {
+async function open(height?: number) {
+    const view = mountToBody(() => {
         const reading = createReading(ID);
         return <Insight reading={reading} onCite={() => {}} />;
     });
+    if (height !== undefined) {
+        view.className = "insight-view";
+        vi.spyOn(view, "clientHeight", "get").mockReturnValue(height);
+    }
     await pass();
 }
 
@@ -482,9 +486,31 @@ describe("早期的文字版", () => {
             (el) => el.dataset.part,
         );
 
-    it("长的几节先收起，点更多展开；短的和结论不收", async () => {
+    // jsdom 不排版。模拟全文 760px，收起方法省 240px，收起短节只省 20px。
+    const measure = () =>
+        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+            function (this: HTMLElement) {
+                if (!this.matches(".insight-article")) return 0;
+                const closed = folded();
+                return (
+                    760 -
+                    (closed.includes("method") ? 240 : 0) -
+                    (closed.includes("trust") ? 20 : 0)
+                );
+            },
+        );
+
+    it("全文不到一屏半时长节也不折叠", async () => {
+        measure();
         serveInsight({ reading: early() });
-        await open();
+        await open(600);
+        expect(folded()).toEqual([]);
+    });
+
+    it("超过一屏半时只收起省得下空间的长节，点更多展开", async () => {
+        measure();
+        serveInsight({ reading: early() });
+        await open(400);
         expect(folded()).toEqual(["method"]);
         button(s.unfoldPart(s.method))!.click();
         expect(folded()).toEqual([]);

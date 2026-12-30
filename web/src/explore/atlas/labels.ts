@@ -227,8 +227,11 @@ export function* plan(
                 const [dx, dy] = [mine.x - other.x, mine.y - other.y];
                 const dot = other.label === undefined;
                 if (point !== undefined && !dot && !solid) {
-                    const across = clash(dx, -other.ox, other.hw + point);
-                    const down = clash(dy, -other.oy, other.hh + point);
+                    // 岛名把挨着的点也藏起来，见 veil.ts
+                    const veils = labels[other.label!].yields;
+                    const [a, b] = veils ? other.apart : [0, 0];
+                    const across = clash(dx, -other.ox, other.hw + point + a);
+                    const down = clash(dy, -other.oy, other.hh + point + b);
                     covered.push([
                         Math.max(across[0], down[0], other.from),
                         Math.min(across[1], down[1], other.to),

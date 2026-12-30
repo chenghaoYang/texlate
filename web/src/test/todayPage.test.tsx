@@ -149,6 +149,41 @@ describe("还没有这一期时", () => {
 });
 
 describe("故事页", () => {
+    it("数字封面展开后可以用键盘读台阶和对照，也能切到数据表", async () => {
+        const issue = edition(1);
+        issue.stories[0] = story("一", {
+            format: "number",
+            title: "提升到 3×",
+            values: [2, 3].map((value, i) => ({
+                label: i ? "乙组" : "甲组",
+                value,
+                lead: i === 1,
+                shown: `${value}×`,
+                cite: {
+                    paper: "甲",
+                    page: 4,
+                    quote: "2× and 3×",
+                    found: true,
+                    numbers: true,
+                    said: [],
+                },
+            })),
+            beside: { label: "基线", values: [1, 2], shown: "2×" },
+        });
+        await open(state({ edition: issue }), "#/discover?story=一");
+        const plot = $(".bk-stairs .bk-plot")!;
+        plot.focus();
+        plot.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+        );
+        expect(texts(".bk-stairs .bk-reading b")).toEqual(["3×"]);
+        expect(texts(".bk-stairs .bk-reading i")).toEqual(["基线：2×"]);
+        plot.blur();
+        expect(texts(".bk-stairs .bk-reading b")).toEqual([]);
+        $(".bk-stairs .bk-swap")!.click();
+        expect(texts(".bk-stairs tbody td")).toEqual(["2×", "1×", "3×", "2×"]);
+    });
+
     it("点卡片打开，网址跟着变，返回后焦点回到那张卡", async () => {
         await open(state());
         button("打开故事：问题二")!.click();

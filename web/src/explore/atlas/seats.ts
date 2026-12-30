@@ -24,6 +24,8 @@ export interface Seat {
     form: number;
     /** 从多大的比例起写得下；全图就写得下的是 0 */
     from: number;
+    /** 压着或挨着几个点 */
+    pressed: number;
     /** 认得出是不是同一处：岸退了一点、名字没有挪时不变 */
     place: string;
 }
@@ -39,9 +41,13 @@ const ASHORE = 0.35;
 export const AIR = 8;
 /** 压住或挨着一个点有多不想要；点越大越不想 */
 const PRESSED = 3;
-const BIGGEST = dotSize(1);
+const BIGGEST = dotSize("library", 1);
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
+/** 离原来的位置这么远，和离岛心有半座岛那么远一样不想要；世界坐标 */
+const ASTRAY = 0.15;
+/** 原来的位置，压着的点不超过当初的这么多倍就还算摆得下 */
+const LOADED = 1.5;
 /** 全图放不下时，依次试放大到这些倍数 */
 const LATER = [1.3, 1.7, 2.2, 3] as const;
 
@@ -85,7 +91,10 @@ export interface Site {
     /** 问号，以及航线经过的点 */
     marks: readonly Point[];
     lines: readonly Point[];
-    /** 以前挑好的几份，先试前面的：还摆得下的留在原处，只给摆不下的另找地方 */
+    /**
+     * 以前挑好的几份，先试前面的：还摆得下的留在原处，摆不下的在第一份的近旁另找地方。
+     * 后面几份是临时待过的，多压住几个点也留着，免得总在挪
+     */
     settled: readonly (readonly (Seat | undefined)[])[];
 }
 
@@ -108,12 +117,16 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
     /** 有多大一部分在自己的岸上 */
     const ashore = ({ index }: Isle, rect: Rect): number =>
         Math.min(1, (owned[index](rect) * cell) / (rect.w * rect.h));
-    /** 这块地方能不能写：不出画面，不碰别的岛，压在自己的岛上或者紧贴着岸；px 是一像素多长 */
+    /**
+     * 这块地方能不能写：不出画面，离别的岛 apart 像素，压在自己的岛上或者紧贴着岸；
+     * px 是一像素多长
+     */
     const allowed = (
         { index }: Isle,
         rect: Rect,
         share: number,
         px: number,
+        apart = APART,
     ): boolean => {
         const own = owned[index];
         return (
@@ -121,7 +134,7 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
             rect.y >= frame[1] &&
             rect.x + rect.w <= frame[2] &&
             rect.y + rect.h <= frame[3] &&
-            land(rect, APART * px) <= own(rect, APART * px) &&
+            land(rect, apart * px) <= own(rect, apart * px) &&
             (share >= ASHORE ||
                 (own(rect, TOUCH * px) > 0 &&
                     land(rect, ALOOF * px) <= own(rect, ALOOF * px)))
@@ -129,6 +142,15 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
     };
     const crowded = (rect: Rect, px: number): boolean =>
         taken.some((other) => overlaps(grown(rect, px), other));
+    /** 名字压着或挨着这个点；点心离名字的框多远，在框里时小于零 */
+    const presses = (rect: Rect, paper: Paper, px: number): boolean =>
+        Math.max(
+            Math.abs(x[paper.index] - rect.x - rect.w / 2) - rect.w / 2,
+            Math.abs(y[paper.index] - rect.y - rect.h / 2) - rect.h / 2,
+        ) <
+        (site.radius(paper) + AIR) * px;
+    const loadOf = (rect: Rect, px: number): number =>
+        papers.filter((paper) => presses(rect, paper, px)).length;
 
     /** 名字系在底下自己的岸上 */
     const tied = (
@@ -159,6 +181,20 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                 y[index] > top - 0.3 &&
                 y[index] < bottom + 0.3,
         );
+        // 第一次挑离岛心近的；原来有位置只是现在摆不下，就挑离那里近的
+        const old = site.settled[0]?.[isle.index];
+        const [ideal, slack]: [Point, Point] = old
+            ? [
+                  [
+                      old.at[0] + old.lean[0] / scale,
+                      old.at[1] + old.lean[1] / scale,
+                  ],
+                  [ASTRAY, ASTRAY],
+              ]
+            : [
+                  [(left + right) / 2, (top + bottom) / 2],
+                  [wide / 2, tall / 2],
+              ];
         let best: { rect: Rect; form: number } | undefined;
         let least = Infinity;
         site.forms[isle.index].forEach((form, index) => {
@@ -180,22 +216,15 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                     form.handicap +
                     (1 - share) * 2.4 +
                     Math.hypot(
-                        (mx - (left + right) / 2) / (wide / 2),
-                        (my - (top + bottom) / 2) / (tall / 2),
+                        (mx - ideal[0]) / slack[0],
+                        (my - ideal[1]) / slack[1],
                     ) *
                         0.9;
                 if (cost >= least || !allowed(isle, rect, share, px)) continue;
                 if (crowded(rect, px)) continue;
-                for (const paper of near) {
-                    const r = site.radius(paper) * px;
-                    // 点心离名字的框多远，在框里时小于零
-                    const off = Math.max(
-                        Math.abs(x[paper.index] - mx) - w / 2,
-                        Math.abs(y[paper.index] - my) - h / 2,
-                    );
-                    if (off - r < AIR * px)
+                for (const paper of near)
+                    if (presses(rect, paper, px))
                         cost += PRESSED + (paper.r / BIGGEST) ** 2 * 1.6;
-                }
                 for (const [lx, ly] of lines)
                     if (Math.abs(lx - mx) < w / 2 && Math.abs(ly - my) < h / 2)
                         cost += 0.4;
@@ -211,6 +240,7 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
             ...tied(isle, rect, px),
             form,
             from: zoom > 1 ? scale * zoom : 0,
+            pressed: loadOf(rect, px),
             place: `${rect.x.toFixed(3)},${rect.y.toFixed(3)}`,
         };
     };
@@ -218,7 +248,7 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
     const out: (Seat | undefined)[] = isles.map(() => undefined);
     const order = [...isles].sort((a, b) => b.papers.length - a.papers.length);
     const px = 1 / scale;
-    for (const known of site.settled)
+    site.settled.forEach((known, nth) => {
         for (const isle of order) {
             const seat = known[isle.index];
             if (out[isle.index] || !seat || seat.from) continue;
@@ -230,9 +260,11 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                 w,
                 h,
             };
+            // 已经写在那里的，别的岛靠近一点也不挪，碰到了才挪
             if (
                 crowded(rect, px) ||
-                !allowed(isle, rect, ashore(isle, rect), px)
+                !allowed(isle, rect, ashore(isle, rect), px, 0) ||
+                (!nth && loadOf(rect, px) > seat.pressed * LOADED)
             )
                 continue;
             taken.push(rect);
@@ -242,6 +274,7 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                     ? seat
                     : { ...seat, ...tied(isle, rect, px) };
         }
+    });
     for (const zoom of [1, ...LATER])
         for (const isle of order) {
             if (out[isle.index]) continue;

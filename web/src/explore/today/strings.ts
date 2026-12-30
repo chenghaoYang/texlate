@@ -99,6 +99,10 @@ export const s = pick(
         open: (title: string) => `打开故事：${title}`,
         ask: "去提问",
         cited: (n: number) => `你库里${n}篇都引用了它`,
+        against: (name: string, value: string) => `${name}：${value}`,
+        between: (low: string, high: string) =>
+            low === high ? low : `${low}到${high}`,
+        column: { name: "名称", value: "数值" },
         byline: (minutes: number, by: string) =>
             [minutes ? `约${minutes}分钟` : "", by].filter(Boolean).join("，"),
         byAgent: (name: string) => `${name}撰写`,
@@ -209,6 +213,10 @@ export const s = pick(
         open: (title: string) => `Open story: ${title}`,
         ask: "Ask about it",
         cited: (n: number) => `Cited by ${n} papers in your library`,
+        against: (name: string, value: string) => `${name}: ${value}`,
+        between: (low: string, high: string) =>
+            low === high ? low : `${low} to ${high}`,
+        column: { name: "Name", value: "Value" },
         byline: (minutes: number, by: string) =>
             [minutes ? `${minutes} min read` : "", by]
                 .filter(Boolean)

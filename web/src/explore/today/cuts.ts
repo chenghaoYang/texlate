@@ -1,7 +1,7 @@
 // 今日大卡的剪法。封面故事用论文主题的八种图案，其余几种版式各有自己的一叠纸：
 // 两色对开、一道空隙、镂空的数字、掀起一角的色纸、摆书的拱窗、挂论文的线。
 
-import type { Scheme } from "../../art/paper";
+import { matchOf, paperPalette, type Scheme } from "../../art/paper";
 import type { Dice } from "../../art/random";
 import {
     BLEED,
@@ -22,6 +22,7 @@ import {
     rightOf,
     wholeSheet,
 } from "../../art/shapes";
+import { APART, treadAt, type Flight, type Ground } from "./stairs";
 
 /** 长短三条波，后一个数是起伏的大小 */
 const WAVES = [
@@ -115,17 +116,18 @@ export const seam =
         return { sheets, focus: [w * 0.5, h * 0.4] };
     };
 
-/** 一段镂空的字：数字剪成一口深井，单位只剪一层 */
+/** 一段镂空的字：数字剪成一口深井，单位只剪一层，底下垫着 patch 这一块颜色 */
 export interface Numeral {
     digits: Letters["runs"];
     unit: Letters["runs"];
+    patch: string[];
 }
 
 /** 数字的位置由卡片按字宽算好，单位是画幅。单位的笔画细，剪深了会被台阶和影子填满，
     所以只剪透最前一张纸，底下垫一整块颜色。夜里前面的纸暗、里面的亮，剪口一进去就要亮起来，
     远看才认得清 */
 export const numeral =
-    ({ digits, unit }: Numeral, focus: Point, scheme: Scheme): Design =>
+    ({ digits, unit, patch }: Numeral, focus: Point, scheme: Scheme): Design =>
     (scene) => {
         const steps = scene.levels - 1;
         const night = scheme === "dark";
@@ -143,9 +145,7 @@ export const numeral =
             });
         sheets.push(
             {
-                solid: unit.map(({ at: [x, y], size }) =>
-                    rect(x - 1, y - size, scene.w - x + 1, size * 1.3),
-                ),
+                solid: patch,
                 depth: night ? 0.08 : 0.3,
                 rise: 0.2,
                 rests: true,
@@ -159,6 +159,111 @@ export const numeral =
         );
         return { sheets, focus };
     };
+
+/** 开口往上往下多剪出的一截，藏在最前一层纸后面 */
+const LID = 3;
+
+/** 一排台阶。每级是最前一层纸上的一个开口，顶边就是它的数值；往里的纸只从左右两侧收，上下都缩在
+    最前一层后面，每级因此只看得见一个高度。标题说的那级和数字一样剪到最底下的点睛色，别的停在半路 */
+export const staircase =
+    (
+        { stairs, rail }: Flight,
+        lay: (scene: Scene) => { ground: Ground; numeral?: Numeral },
+        scheme: Scheme,
+    ): Design =>
+    (scene) => {
+        const { levels, hue } = scene;
+        const { ground, numeral } = lay(scene);
+        const steps = levels - 1;
+        const night = scheme === "dark";
+        const tall = ground.base - ground.top;
+        const wide = treadAt(ground, stairs.length, 0).w;
+        const tread = Math.min(1.5, (wide * 0.36) / steps);
+        const shallow = Math.floor(steps / 2) - 1;
+        const { digits, unit, patch } = numeral ?? {
+            digits: [],
+            unit: [],
+            patch: [],
+        };
+        const openings = (inset: number, lid: number, only?: "lead") =>
+            stairs.flatMap(({ share, lead }, i) => {
+                if (!share || (only && !lead)) return [];
+                const { x } = treadAt(ground, stairs.length, i);
+                const up = share * tall + lid;
+                return rect(
+                    x + inset,
+                    ground.base - up,
+                    wide - inset * 2,
+                    up + lid,
+                );
+            });
+        const sheets: Sheet[] = [
+            { solid: [wholeSheet(scene)], depth: 0.18, accent: true },
+        ];
+        for (let k = 1; k < steps; k++)
+            sheets.push({
+                solid: [wholeSheet(scene)],
+                cut: openings(
+                    (steps - k) * tread,
+                    LID,
+                    k > shallow ? undefined : "lead",
+                ),
+                letters: { runs: digits, inset: ((steps - k) * 0.078) / steps },
+                depth: (k / steps) ** (night ? 3.4 : 1),
+                rise: night ? 0.4 : 0.6,
+            });
+        if (patch.length)
+            sheets.push({
+                solid: patch,
+                depth: night ? 0.08 : 0.3,
+                rise: 0.2,
+                rests: true,
+            });
+        sheets.push({
+            solid: [wholeSheet(scene)],
+            cut: openings(0, 0),
+            letters: { runs: [...digits, ...unit], inset: 0 },
+            depth: 1,
+            rise: night ? 0.4 : 0.6,
+        });
+        /** 一截对照线管到相邻两级的正中，两头和台阶平齐 */
+        const reach = (i: number) =>
+            Math.min(
+                ground.right,
+                Math.max(
+                    ground.left,
+                    ground.left + (i * (1 + APART) - APART / 2) * wide,
+                ),
+            );
+        if (rail)
+            sheets.push({
+                solid: rail.shares.map((share, i) =>
+                    rect(
+                        reach(i),
+                        ground.base - share * tall - RAIL / 2,
+                        reach(i + 1) - reach(i),
+                        RAIL,
+                    ),
+                ),
+                depth: RAIL_DEPTH[scheme],
+                hue: matchOf(hue).third,
+                rise: 0.25,
+                rests: true,
+            });
+        const main = stairs.findIndex(({ lead }) => lead);
+        const { x } = treadAt(ground, stairs.length, Math.max(0, main));
+        return {
+            sheets,
+            focus: [x + wide / 2, ground.base - tall / 2],
+        };
+    };
+/** 对照线的粗细，和它在整叠纸里的深浅 */
+const RAIL = 0.75;
+const RAIL_DEPTH: Record<Scheme, number> = { light: 0.32, dark: 0.1 };
+
+/** 对照线的颜色，图例里用 */
+export const railInk = (hue: number, scheme: Scheme): string =>
+    paperPalette(matchOf(hue).third, scheme).sheet(RAIL_DEPTH[scheme]);
 
 /** 整面色纸掀起右下角，露出下面几张 */
 export const peel =

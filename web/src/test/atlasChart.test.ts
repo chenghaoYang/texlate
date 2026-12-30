@@ -68,6 +68,18 @@ describe("读进来的论文", () => {
         expect(zero).toBeLessThan(one);
         expect(one).toBeLessThan(four);
     });
+
+    it("自己的论文没人引用，点也比没收进来的大得多", () => {
+        const { papers } = chartOf({
+            papers: {
+                自己的: { size: 0 },
+                常被引用的: { kind: "cited", size: 40 },
+                新的: { kind: "candidate", size: 40 },
+            },
+        });
+        const [mine, ...others] = papers.map(({ r }) => r);
+        for (const r of others) expect(mine).toBeGreaterThan(r * 1.3);
+    });
 });
 
 describe("岛名", () => {

@@ -58,7 +58,7 @@ const BATCH = 8;
 /** 小卡片要画一张封面，一张顶这么多个字 */
 const COVER = 5;
 /** 直接写在图上、没有底衬的几种 */
-const BARE = /^(place-.|word|paper)$/;
+const BARE = /^(place-.|word|paper(-own)?)$/;
 
 /** 一帧写不完时调用 again，要求再来一帧 */
 export function createTags(host: HTMLElement, again: () => void): Tags {
@@ -67,7 +67,7 @@ export function createTags(host: HTMLElement, again: () => void): Tags {
     const write = (one: Live) => {
         const { item, el } = one;
         const { look, lines, note, tile, seam } = item;
-        const stamp = `${look}|${lines.join("\n")}|${note.join("\n")}|${tile?.key}`;
+        const stamp = `${look}|${lines.join("\n")}|${note.join("\n")}|${tile?.paper.key}`;
         if (one.stamp === stamp) return;
         one.stamp = stamp;
         one.dispose?.();
@@ -87,8 +87,11 @@ export function createTags(host: HTMLElement, again: () => void): Tags {
         if (tile) {
             const face = document.createElement("span");
             face.className = "atlas-tile-face";
-            one.dispose = render(() => <PaperFace paper={tile.card} />, face);
+            const { card } = tile.paper;
+            one.dispose = render(() => <PaperFace paper={card} />, face);
             el.append(face);
+            el.classList.add("hued");
+            el.style.setProperty("--hue", String(tile.hue));
         }
         if (seam) {
             const mark = document.createElement("i");
@@ -99,7 +102,7 @@ export function createTags(host: HTMLElement, again: () => void): Tags {
             el.append(mark);
         }
         // 这几种有自己的底，按算好的尺寸画
-        const boxed = look === "tile" || look === "gap" || look === "card";
+        const boxed = tile || seam || look === "card";
         el.style.width = boxed ? `${item.w}px` : "";
         el.style.height = boxed ? `${item.h}px` : "";
         if (lines.length) el.append(text);
