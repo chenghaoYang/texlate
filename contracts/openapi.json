@@ -6320,6 +6320,35 @@
         "title": "PapersBlock",
         "type": "object"
       },
+      "PassageContext": {
+        "description": "引文在译本里所在的那一段：前面的文字、引文、后面的文字，依次接起来就是原文。\n\n``quote`` 照抄页面，只把断开的行接好；``translation`` 是引文那几句的译文，没有译文时为空。",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "translation": {
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "quote",
+          "after",
+          "translation"
+        ],
+        "title": "PassageContext",
+        "type": "object"
+      },
       "PassageLine": {
         "description": "引文的一行，数值是占页宽、页高的比例，原点在左上角。",
         "properties": {
@@ -11962,6 +11991,67 @@
           }
         },
         "summary": "Passage Spot"
+      }
+    },
+    "/api/task/{task_id}/passage/context": {
+      "get": {
+        "description": "引文在译本里的前后文与译文；译本里对不上时 404，这时多半引的是表格或公式。",
+        "operationId": "passage_context_api_task__task_id__passage_context_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Context"
       }
     },
     "/api/task/{task_id}/passage/image": {
